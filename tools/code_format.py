@@ -163,6 +163,10 @@ _MAX_FILE_SIZE = 10 * 1024 * 1024
 # subprocess 超时(秒)。30s 对 10MB 文件已足够,astyle / ruff 都很快。
 _FORMAT_TIMEOUT = 30
 
+# clang-format 可运行性探测(--version)超时(秒)。坏 launcher 启动失败
+# 通常立即返回;5s 足够区分"真慢"与"坏了",又不拖慢正常格式化。
+_CLANG_FORMAT_PROBE_TIMEOUT = 5
+
 # diff 摘要最多展示多少行(给 LLM 看,避免上下文爆炸)
 _DIFF_PREVIEW_LINES = 20
 
@@ -485,13 +489,73 @@ def _current_env_executable_candidates(name: str) -> list[str]:
     return [str(c) for c in candidates if c.is_file()]
 
 
+def _pip_data_bin_clang_format() -> str | None:
+    """pip ``clang-format`` 包内的真实可执行文件路径。
+
+    WHY: pip 的 clang-format 包在 Windows 上同时提供两个可执行:
+      - ``<env>/Scripts/clang-format.exe`` —— 108KB console-script launcher,
+        在 pythonw/无 console 环境下可能静默启动失败(退出码 1、零输出);
+      - ``<env>/Lib/site-packages/clang_format/data/bin/clang-format.exe``
+        —— 3.1MB PyInstaller 单文件,始终可运行。
+    ``_current_env_executable_candidates`` 只按"文件存在"找,可能命中坏
+    launcher 导致 format 全部失败。这里把 pip 包内真实 exe 加入候选兜底。
+    """
+    try:
+        import clang_format
+    except Exception:
+        return None
+    base = Path(clang_format.__file__).resolve().parent / "data" / "bin"
+    exe = f"clang-format{'.exe' if sys.platform == 'win32' else ''}"
+    candidate = base / exe
+    return str(candidate) if candidate.is_file() else None
+
+
+def _clang_format_usable(exe: str) -> bool:
+    """探测 clang-format 候选能否真正运行(``--version`` 快速自检)。
+
+    WHY: 只按文件存在选择会命中坏 launcher(见 ``_pip_data_bin_clang_format``),
+    运行时才暴露 ``clang-format 返回异常退出码 1``。加一步真实可运行性
+    探测,坏的候选直接跳过。
+    """
+    if not exe:
+        return False
+    try:
+        r = subprocess.run(
+            [exe, "--version"],
+            capture_output=True,
+            timeout=_CLANG_FORMAT_PROBE_TIMEOUT,
+            **_NO_WINDOW_KWARGS,
+        )
+    except Exception:
+        return False
+    if r.returncode != 0:
+        return False
+    out = (r.stdout or b"").lower()
+    return b"clang-format" in out
+
+
 def _find_clang_format() -> list[str]:
-    """查找 clang-format 可执行路径(3 级:解释器同目录 → Scripts/ → PATH)。"""
+    """查找可运行的 clang-format 可执行路径(存在性 + 可运行性双重过滤)。
+
+    候选顺序:
+      1. 解释器同目录(venv 布局)
+      2. ``<env>/Scripts/``(conda 布局)
+      3. pip 包内真实 exe(``clang_format/data/bin``,见 ``_pip_data_bin_clang_format``)
+      4. PATH(``shutil.which``)
+    每个候选用 ``_clang_format_usable`` 做 ``--version`` 探测,返回第一个
+    能真正运行者;全部不可用返回 ``[]``(等价于未安装)。
+    """
     found = _current_env_executable_candidates("clang-format")
-    if found:
-        return found[:1]
+    pip_exe = _pip_data_bin_clang_format()
+    if pip_exe:
+        found.append(pip_exe)
     which_hit = shutil.which("clang-format")
-    return [which_hit] if which_hit else []
+    if which_hit:
+        found.append(which_hit)
+    for candidate in dict.fromkeys(found):  # 去重保序
+        if _clang_format_usable(candidate):
+            return [candidate]
+    return []
 
 
 def _normalize_clang_format_options(
@@ -811,6 +875,8 @@ __all__ = [
     "_supported_extensions",
     "_current_env_executable_candidates",
     "_find_clang_format",
+    "_pip_data_bin_clang_format",
+    "_clang_format_usable",
     "_normalize_clang_format_options",
     "_resolve_clang_format_style",
     "_clang_format_flags",
