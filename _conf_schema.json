@@ -169,7 +169,7 @@
       },
       "codegraph_install_dir": {
         "description": "安装目录(含 node.exe)",
-        "hint": "留空时优先使用 AstrBot 根目录/external_tools/codegraph-win32-x64；该目录下需包含node.exe，以及lib/dist/bin/codegraph.js",
+        "hint": "留空时优先使用同级插件 tc_memory 内置副本(data/plugins/astrbot_plugin_tc_memory/standalone/codegraph-win32-x64)；不存在时回退 AstrBot 根目录/external_tools/codegraph-win32-x64。该目录下需包含node.exe，以及lib/dist/bin/codegraph.js",
         "type": "string",
         "default": ""
       },

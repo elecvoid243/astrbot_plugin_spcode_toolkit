@@ -155,7 +155,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
 | `codegraph_enabled` | 布尔 | `true` | codegraph MCP 总开关。必须同时配置 `codegraph_install_dir` 才会启动 MCP server |
-| `codegraph_install_dir` | 字符串 | `""` | codegraph 安装目录（含 `node.exe` 的目录）。**必须显式配置才会启动 MCP**，留空则不启动 |
+| `codegraph_install_dir` | 字符串 | `""` | codegraph 安装目录（含 `node.exe` 的目录）。留空时自动检测：优先使用同级插件 `astrbot_plugin_tc_memory` 内置的 `standalone\codegraph-win32-x64`，不存在则回退 AstrBot 根目录 `external_tools\codegraph-win32-x64` |
 | `codegraph_project` | 字符串 | `""` | codegraph daemon 默认操作的工程根目录，以 `--path` 参数传给 codegraph |
 
 ### AGENTS.md 配置
@@ -426,7 +426,7 @@ codegraph index       # 可选--首次 explore 调用会懒加载
 | 字段 | 说明 |
 |------|------|
 | `codegraph_enabled` | 设为 `true`（默认） |
-| `codegraph_install_dir` | codegraph 包根目录（含 `node.exe` 的目录） |
+| `codegraph_install_dir` | codegraph 包根目录（含 `node.exe` 的目录）。留空时自动检测：优先使用同级插件 `astrbot_plugin_tc_memory` 内置的 `standalone\codegraph-win32-x64`（即 `data\plugins\astrbot_plugin_tc_memory\standalone\codegraph-win32-x64`），不存在则回退 AstrBot 根目录 `external_tools\codegraph-win32-x64` |
 
 **Windows**：如 `F:\tools\codegraph-win32-x64` - 需要里面同时含 `node.exe` 和 `lib\dist\bin\codegraph.js`（或根目录的 `codegraph.js`）。
 
@@ -434,7 +434,7 @@ codegraph index       # 可选--首次 explore 调用会懒加载
 
 填好后**重启 AstrBot**，spcode 插件会启动 MCP server 并把 `codegraph_explore` 工具注入到 LLM。
 
-> **如果未配置 `codegraph_install_dir`**：MCP server 不会启动（不会自动扫描系统），LLM 看不到 `codegraph_explore` 工具。`/codegraph init|uninit` 命令仍可通过 auto-detect 工作（前提是 `codegraph` 在系统 PATH 中）。
+> **如果未配置 `codegraph_install_dir` 且两处自动检测都不可用**：MCP server 不会启动，LLM 看不到 `codegraph_explore` 工具。`/codegraph init|uninit` 命令仍可通过 auto-detect 工作（前提是 `codegraph` 在系统 PATH 中）。
 
 ### 管理员命令
 
