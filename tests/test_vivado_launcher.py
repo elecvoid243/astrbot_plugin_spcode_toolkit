@@ -41,9 +41,38 @@ class TestDetectVivadoLauncher:
 
     def test_prefers_isolated_environment(self, vivado_mcp_module, monkeypatch):
         monkeypatch.setattr("pathlib.Path.is_file", lambda self: True)
+        monkeypatch.setattr(
+            vivado_mcp_module, "_python_usable", lambda exe: True
+        )
         result = vivado_mcp_module.detect_vivado_launcher()
         assert ".venv-vivado" in result["command"]
         assert result["args"] == ["-m", "vivado_mcp"]
+
+    def test_broken_launcher_falls_back_to_current_interpreter(
+        self, vivado_mcp_module, monkeypatch
+    ):
+        """坏 launcher:文件存在但 --version 探活失败 → 回退当前解释器。"""
+        monkeypatch.setattr("pathlib.Path.is_file", lambda self: True)
+        monkeypatch.setattr(
+            vivado_mcp_module, "_python_usable", lambda exe: False
+        )
+        with patch("importlib.util.find_spec", return_value=object()):
+            result = vivado_mcp_module.detect_vivado_launcher()
+        assert result is not None
+        assert result["type"] == "stdio"
+        assert result["command"] == sys.executable
+        assert result["args"] == ["-m", "vivado_mcp"]
+
+    def test_broken_launcher_and_mcp_missing_returns_none(
+        self, vivado_mcp_module, monkeypatch
+    ):
+        """坏 launcher + 当前解释器无 vivado_mcp → None。"""
+        monkeypatch.setattr("pathlib.Path.is_file", lambda self: True)
+        monkeypatch.setattr(
+            vivado_mcp_module, "_python_usable", lambda exe: False
+        )
+        with patch("importlib.util.find_spec", return_value=None):
+            assert vivado_mcp_module.detect_vivado_launcher() is None
 
     def test_returns_dict_when_vivado_mcp_installed(self, vivado_mcp_module):
         with patch("importlib.util.find_spec", return_value=object()):
@@ -56,6 +85,58 @@ class TestDetectVivadoLauncher:
     def test_returns_none_when_vivado_mcp_not_installed(self, vivado_mcp_module):
         with patch("importlib.util.find_spec", return_value=None):
             assert vivado_mcp_module.detect_vivado_launcher() is None
+
+
+class TestPythonUsable:
+    def test_true_on_healthy_python(self, vivado_mcp_module, monkeypatch):
+        import subprocess
+
+        monkeypatch.setattr(
+            vivado_mcp_module.subprocess,
+            "run",
+            lambda *a, **k: subprocess.CompletedProcess(
+                args=a[0], returncode=0, stdout=b"Python 3.13.0\n", stderr=b""
+            ),
+        )
+        assert vivado_mcp_module._python_usable(r"C:\venv\python.exe") is True
+
+    def test_false_on_broken_launcher(self, vivado_mcp_module, monkeypatch):
+        """坏 launcher:rc=103、stderr 含 No Python at ... → 不可用。"""
+        import subprocess
+
+        monkeypatch.setattr(
+            vivado_mcp_module.subprocess,
+            "run",
+            lambda *a, **k: subprocess.CompletedProcess(
+                args=a[0],
+                returncode=103,
+                stdout=b"",
+                stderr=b"No Python at 'D:\\Utils\\Anaconda3\\envs\\astrbot\\python.exe'",
+            ),
+        )
+        assert vivado_mcp_module._python_usable(r"C:\venv\python.exe") is False
+
+    def test_false_when_output_lacks_python(self, vivado_mcp_module, monkeypatch):
+        import subprocess
+
+        monkeypatch.setattr(
+            vivado_mcp_module.subprocess,
+            "run",
+            lambda *a, **k: subprocess.CompletedProcess(
+                args=a[0], returncode=0, stdout=b"other tool\n", stderr=b""
+            ),
+        )
+        assert vivado_mcp_module._python_usable(r"C:\venv\python.exe") is False
+
+    def test_false_on_subprocess_exception(self, vivado_mcp_module, monkeypatch):
+        def boom(*a, **k):
+            raise OSError("启动失败")
+
+        monkeypatch.setattr(vivado_mcp_module.subprocess, "run", boom)
+        assert vivado_mcp_module._python_usable(r"C:\venv\python.exe") is False
+
+    def test_false_on_empty_path(self, vivado_mcp_module):
+        assert vivado_mcp_module._python_usable("") is False
 
 
 class TestNormalizePath:

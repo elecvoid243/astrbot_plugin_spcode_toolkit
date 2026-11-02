@@ -12,14 +12,43 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+# .venv-vivado/Scripts/python.exe 可运行性探测(--version)超时(秒)。
+# 坏 launcher(base 解释器被删)立即返回 rc=103;5s 足够区分"慢"与"坏"。
+_VIVADO_PYTHON_PROBE_TIMEOUT = 5
+
 
 class VivadoNotFoundError(Exception):
     """找不到 Vivado 工具链。检查: 配置/系统 VIVADO_PATH/Vivado 默认安装路径。"""
+
+
+def _python_usable(exe: str) -> bool:
+    """探测 python 可执行能否真正运行(``--version`` 快速自检)。
+
+    WHY: 与 code-format 的 ``_clang_format_usable`` 同类问题 ——
+    ``.venv-vivado/Scripts/python.exe`` 只是 venv launcher 文件,base 解释器
+    被删除后文件仍在但无法启动(rc=103 "No Python at ...")。``is_file()``
+    只证明存在,不能证明可用;探测失败应回退当前解释器。
+    """
+    if not exe:
+        return False
+    try:
+        r = subprocess.run(
+            [exe, "--version"],
+            capture_output=True,
+            timeout=_VIVADO_PYTHON_PROBE_TIMEOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+    except Exception:
+        return False
+    if r.returncode != 0:
+        return False
+    return b"python" in (r.stdout or b"").lower()
 
 
 def detect_vivado_launcher() -> dict | None:
@@ -28,12 +57,14 @@ def detect_vivado_launcher() -> dict | None:
     Returns:
         {"type": "stdio", "command": str, "args": list[str]} 或 None (未安装)。
         Prefers the isolated environment, then the current interpreter.
+        隔离环境仅在 ``--version`` 探活通过时采用;坏 launcher(文件存在但
+        base 解释器失效)跳过并回退当前解释器。
     """
     isolated_root = Path(__file__).resolve().parents[1] / ".venv-vivado"
     isolated_python = isolated_root / (
         "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
     )
-    if isolated_python.is_file():
+    if isolated_python.is_file() and _python_usable(str(isolated_python)):
         return {
             "type": "stdio",
             "command": str(isolated_python),
