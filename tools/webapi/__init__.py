@@ -127,6 +127,8 @@ from . import (
     git_worktree_remove,  # v2.14.0 (2026-06-26)
     git_worktree_unlock,  # v2.14.0 (2026-06-26)
     git_worktrees,
+    host_file_write,
+    host_file_manage,
     home_directory,  # 2026-08-15 GET /spcode/home-directory(目录选择器起始目录)
     operation_progress,  # 2026-08-06 静默操作实时进度 (GET /spcode/operation-progress)
     plan_mode,
@@ -142,6 +144,18 @@ logger = logging.getLogger(__name__)
 
 # (route, methods, handler, desc) — registration order is stable
 ROUTES: list[tuple[str, list[str], Callable, str]] = [
+    (
+        "/spcode/host-file-manage",
+        ["POST"],
+        host_file_manage.handle,
+        "Manage a single host file",
+    ),
+    (
+        "/spcode/host-file-write",
+        ["POST"],
+        host_file_write.handle,
+        "Save a host text file against its revision",
+    ),
     (
         "/spcode/project-status",
         ["GET"],
@@ -200,7 +214,19 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "/spcode/git-diff",
         ["GET"],
         git_diff.handle,
-        "获取已加载项目的未暂存 git diff",
+        "获取已加载项目的 git 变更元数据(分页,含状态/增减行数,不含 patch)",
+    ),
+    (
+        "/spcode/git-diff/file",  # v2.32.0 (2026-10-25) 渐进式加载
+        ["GET"],
+        git_diff.handle_file,
+        "按需获取单个变更文件的 git diff patch(≤256KB,scope 感知)",
+    ),
+    (
+        "/spcode/git-diff/full",  # v2.32.0 (2026-10-25) 提交对话框用
+        ["GET"],
+        git_diff.handle_full,
+        "获取完整 git diff patch(1MB 上限,提交对话框 AI commit message 用)",
     ),
     (
         "/spcode/git-status",  # v2.13 (2026-06-24)
@@ -614,6 +640,8 @@ HANDLERS: dict[str, Callable] = {
     "handle_post_plan_mode": plan_mode.handle_set,  # v2.22.0 (2026-07-27)
     "handle_get_git_worktrees": git_worktrees.handle,
     "handle_get_git_diff": git_diff.handle,
+    "handle_get_git_diff_file": git_diff.handle_file,  # v2.32.0 渐进式加载
+    "handle_get_git_diff_full": git_diff.handle_full,  # v2.32.0 渐进式加载
     "handle_get_git_status": git_status.handle,  # v2.13 (2026-06-24)
     "handle_get_git_branches": git_branches.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_branch_create": git_branch_create.handle,  # v2.17.0 (2026-07-16)
@@ -651,6 +679,8 @@ HANDLERS: dict[str, Callable] = {
     "handle_post_docs": docs_crud.handle_post_docs,  # spec B (2026-07-11)
     "handle_patch_docs": docs_crud.handle_patch_docs,  # spec B (2026-07-11)
     "handle_delete_docs": docs_crud.handle_delete_docs,  # spec B (2026-07-11)
+    "handle_post_host_file_manage": host_file_manage.handle,
+    "handle_post_host_file_write": host_file_write.handle,
     "handle_post_file_write": file_write.handle,  # 2026-07-17
     "handle_post_file_rename": file_rename.handle,  # 2026-07-18
     "handle_post_file_remove": file_remove.handle,  # 2026-07-18
@@ -720,23 +750,25 @@ def _wrap(handler: Callable, plugin: SPCodeToolkit) -> Callable:
     accepts = set(sig.parameters) - {"plugin"}
 
     async def view(*_args: Any, **_kwargs: Any) -> Any:
+        if getattr(plugin, "_webapi_active", True) is False:
+            return {"status": "error", "message": "spcode is disabled", "data": None}
         # Late import: ``astrbot.api.web`` requires the plugin runtime
         # to be initialised.  Importing at module scope would break
         # unit tests that mock ``web.request`` before ``register_webapi_routes``
         # is called.
         from astrbot.api import web
 
-        is_post = web.request.method == "POST"
+        has_body = web.request.method in ("POST", "PATCH", "DELETE")
         call_kwargs: dict[str, Any] = {}
 
-        # Parse the JSON body once for POST requests — used by umo,
+        # Parse the JSON body once for mutating requests — used by umo,
         # worktree and body injection below.
         body: dict = {}
-        if is_post and (accepts & {"umo", "worktree", "body"}):
+        if has_body and (accepts & {"umo", "worktree", "body"}):
             body = (await web.request.json(default={})) or {}
 
         if "umo" in accepts:
-            if is_post:
+            if has_body:
                 # Body wins; the query string is a fallback. Several
                 # bundled composables (and any cached older bundle) pass
                 # ?umo= for POSTs too, and dropping it silently made the
@@ -750,7 +782,7 @@ def _wrap(handler: Callable, plugin: SPCodeToolkit) -> Callable:
                 call_kwargs["umo"] = web.request.query.get("umo") or None
 
         if "worktree" in accepts:
-            if is_post:
+            if has_body:
                 # Same body-first / query-fallback rule as ``umo`` above.
                 call_kwargs["worktree"] = body.get("worktree") or (
                     web.request.query.get("worktree")
@@ -802,6 +834,9 @@ def register_webapi_routes(plugin: SPCodeToolkit) -> None:
     2026-09-08: 71 -> 72 (+codegraph-init POST /spcode/codegraph-init)
     2026-09-09: 72 -> 73 (+git-reset POST /spcode/git-reset)
     2026-09-14: 73 -> 74 (+file-remove-restore POST /spcode/file-remove/restore)
+    2026-10-25: 74 -> 79 (+git-diff/file GET +git-diff/full GET,
+                渐进式加载配套;git-diff 改元数据分页端点;计数含此前
+                v2.30/v2.31 新增但未入账的 git-file-diff / git_file_export)
     """
     for route, methods, handler, desc in ROUTES:
         try:

@@ -1,6 +1,6 @@
 # spcode 工具箱
 
-> **当前版本: v2.23.2** · 作者: elecvoid243
+> **当前版本: v2.32.1** · 作者: elecvoid243 · [更新日志](CHANGELOG.md)
 
 AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用工具，并附带一套供 Dashboard 消费的 Web API。
 
@@ -154,8 +154,8 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
-| `codegraph_enabled` | 布尔 | `true` | codegraph MCP 总开关。必须同时配置 `codegraph_install_dir` 才会启动 MCP server |
-| `codegraph_install_dir` | 字符串 | `""` | codegraph 安装目录（含 `node.exe` 的目录）。留空时自动检测：优先使用同级插件 `astrbot_plugin_tc_memory` 内置的 `standalone\codegraph-win32-x64`，不存在则回退 AstrBot 根目录 `external_tools\codegraph-win32-x64` |
+| `codegraph_enabled` | 布尔 | `true` | codegraph MCP 总开关。找到可用安装目录后自动启动 MCP server |
+| `codegraph_install_dir` | 字符串 | `""` | 优先检查的 codegraph 安装目录；不可用时依次查找 tc_memory standalone 和 AstrBot external_tools |
 | `codegraph_project` | 字符串 | `""` | codegraph daemon 默认操作的工程根目录，以 `--path` 参数传给 codegraph |
 
 ### AGENTS.md 配置
@@ -426,15 +426,21 @@ codegraph index       # 可选--首次 explore 调用会懒加载
 | 字段 | 说明 |
 |------|------|
 | `codegraph_enabled` | 设为 `true`（默认） |
-| `codegraph_install_dir` | codegraph 包根目录（含 `node.exe` 的目录）。留空时自动检测：优先使用同级插件 `astrbot_plugin_tc_memory` 内置的 `standalone\codegraph-win32-x64`（即 `data\plugins\astrbot_plugin_tc_memory\standalone\codegraph-win32-x64`），不存在则回退 AstrBot 根目录 `external_tools\codegraph-win32-x64` |
+| `codegraph_install_dir` | 可选，优先检查的 codegraph 包根目录（含 `node.exe` 的目录） |
 
 **Windows**：如 `F:\tools\codegraph-win32-x64` - 需要里面同时含 `node.exe` 和 `lib\dist\bin\codegraph.js`（或根目录的 `codegraph.js`）。
 
 **Linux/macOS**：指向含 `node` 和 `codegraph.js` 的目录。
 
-填好后**重启 AstrBot**，spcode 插件会启动 MCP server 并把 `codegraph_explore` 工具注入到 LLM。
+配置或部署后**重启 AstrBot**，spcode 插件会启动 MCP server 并把 `codegraph_explore` 工具注入到 LLM。
 
-> **如果未配置 `codegraph_install_dir` 且两处自动检测都不可用**：MCP server 不会启动，LLM 看不到 `codegraph_explore` 工具。`/codegraph init|uninit` 命令仍可通过 auto-detect 工作（前提是 `codegraph` 在系统 PATH 中）。
+MCP 启动与 `/codegraph init|uninit` 共用以下查找顺序：
+
+1. 用户配置的 `codegraph_install_dir`（未配置则跳过）。
+2. AstrBot 插件目录下的 `astrbot_plugin_tc_memory/standalone/codegraph-win32-x64`。
+3. AstrBot 根目录下的 `external_tools/codegraph-win32-x64`。
+
+目录不存在或缺少 Node / `codegraph.js` 时继续检查下一级；全部不可用时跳过 MCP 启动并记录日志。`codegraph.js` 优先从 `lib/dist/bin/` 查找，也兼容安装目录根下的同名文件。
 
 ### 管理员命令
 
@@ -707,3 +713,99 @@ pytest tests/ --cov=tools           # 覆盖率
 ---
 
 > Author: elecvoid243 · 本文档同步至 v2.21 (2026-07-25)
+
+## Authenticated host file and directory reads
+
+`GET /spcode/file-browser?scope=host&path=<host-absolute-path>` is the explicit
+host-file reference contract. AstrBot exposes it through the existing
+`/api/v1/plugins/extensions/spcode/file-browser` authenticated WebUI boundary.
+It does not require a project, worktree or Agent permission mode. It returns
+`status: ok` with the existing file-browser `data` shape: the resolved `path`,
+file metadata, `encoding`, `is_binary`, normalized source `content`, `reason`,
+and a SHA-256 `revision` of the bytes actually read. Responses use
+`Cache-Control: no-store`; files are read on each click, with the existing 5 MiB
+limit and explicit missing/permission/type/size errors. Relative host targets
+return `absolute_path_required`. Directories use the existing `type: directory`
+shape with resolved absolute entry paths, `entry_count`, `max_entries`,
+`truncated` and `reason`; the 1000-entry display limit and permission errors
+remain explicit. Directory responses also use `no-store`. Home and drive
+selection reuse `/spcode/home-directory` and `/spcode/drives`.
+
+This is a WebUI read contract, not an Agent tool or a change to project-relative
+write/Git contracts. The legacy file-browser mode is unchanged. ChatUI links
+use `[name](G:/project/main.py#L12-L18)` (one-based closed source lines), `#L12`
+for a single line, or no fragment for the whole file; URL-special filename
+characters must be percent-encoded. File references currently preview read-only.
+
+
+### Host binary preview bytes
+
+`GET /spcode/file-binary?scope=host&path=<host-absolute-path>` uses the same
+Dashboard-authenticated extension channel for manual current-disk previews.
+It needs no project or `umo`; `ref` and `worktree` are rejected with HTTP 400
+`invalid_param` to keep the host and Git contracts separate. Relative paths
+return HTTP 400 `absolute_path_required`. The target is resolved under host
+account permissions; only regular files are read. The existing `MIME_BY_EXT`
+whitelist (images, PDF, DOCX, XLSX, CSV, MD) and 50 MiB byte limit apply,
+including a bounded read if the file grows after the size check.
+
+Success returns raw bytes with the existing MIME and RFC 5987 Unicode filename
+headers, `Cache-Control: no-store`, and `X-File-Path` containing the resolved
+absolute path percent-encoded once (forward slashes and drive colon preserved).
+Host mode always rereads; it does not return 304 for an old ETag. Errors retain
+the existing JSON envelope (`data.success=false`, `data.reason`): 403
+`permission_denied`, 404 `path_not_found`, 413 `file_too_large`, 415
+`unsupported_media_type`/`special_file`. Disabled/unavailable plugin envelopes
+are displayed as enable-plugin feedback, never passed to a document decoder.
+
+Without `scope=host`, `path` remains project-relative and optional `ref` remains
+a Git revision; existing preflight, containment checks and ETag behavior are
+unchanged. This adds no Agent tool or permission grant. Text source-line
+navigation continues to use `file-browser`'s decoded text and 5 MiB limit.
+
+
+### Manual host text saves
+
+`POST /spcode/host-file-write` is an authenticated WebUI extension, separate from
+Agent tools and the legacy project-relative `/spcode/file-write` upsert API.
+It accepts `{path: <absolute host path>, content: <text>, base_revision: <SHA256>}`.
+The revision returned by `file-browser?scope=host` hashes the actual raw bytes
+read. No loaded project, UMO or Agent permission change is involved. Nonempty
+`worktree` and `ref` are rejected; the target must already be a regular file.
+Text/output is bounded to 5 MiB; the WebUI retains its 2 MiB editing limit.
+
+Optional `encoding` and `newline` hints keep an editing session consistent through ASCII-only or newline-free intermediate saves. Encoding hints are honored only when they decode the current bytes to the same text as normal detection; current BOM presence or absence and existing newline evidence take precedence over a hint.
+
+The response is `{status: "ok", data: {saved, path?, revision?, encoding?, newline?, size?, reason}}`.
+Only `saved: true` confirms success; it also returns the actual encoding and newline used, which replace the editing session hints after a save. A `conflict` returns the observed disk
+revision without writing. Explicit overwrite submits that confirmed revision
+as `base_revision`; another disk change conflicts again. There is no unchecked
+force flag. Failures include `permission_denied`, `path_not_found`,
+`encoding_error`, `file_too_large`, `not_a_file`, `target_changed` and
+`write_failed`. The UI preserves the draft and cancels pending navigation.
+
+Saving preserves the existing encoding, UTF-8 BOM and dominant newline style.
+It checks file write permission without truncation, stages complete encoded
+bytes in the same directory, then rechecks the disk version before replacement.
+Windows uses [ReplaceFileW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew)
+to preserve the original DACL and attributes; other platforms use `os.replace`
+with the original mode. A directory that disallows staging/replacement produces
+a save failure. These optimistic checks cannot lock arbitrary external writers
+out of the final check-to-replace interval. The old relative API and Git safety
+checks retain their original meaning and scope.
+
+
+### Vivado MCP isolated runtime
+
+Vivado MCP is pinned to **0.3.27**. It requires MCP SDK 2.x, while AstrBot
+uses SDK 1.x. Install or update the server in this plugin's isolated environment:
+
+```bash
+python scripts/install_vivado_mcp.py
+```
+
+The plugin automatically prefers `.venv-vivado` when starting its stdio server.
+Run the installer again in the deployed plugin directory when deploying this
+source checkout. The installer does not update the host Python environment.
+Existing installations in the host environment remain a fallback. Guidance is
+injected only while Vivado integration is enabled and the server is connected.

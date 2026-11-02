@@ -103,9 +103,11 @@ _DEFAULT_CONFIG = {
     "cppcheck_shortcircuit": "error",  # cppcheck 短路策略：error/warning/never（仅 auto 模式生效）
     "cppcheck_enable": [],  # cppcheck 启用的额外检查类目（空=只报 error）:warning/style/performance/portability
     "codegraph_enabled": True,  # 是否启用 codegraph MCP 集成
-    "codegraph_install_dir": "",  # codegraph 安装目录（空值优先填充同级插件 tc_memory 内置 standalone/codegraph-win32-x64，回退 external_tools）
+    "codegraph_install_dir": "",  # 优先使用配置目录,再查 tc_memory standalone 和 external_tools
     "codegraph_project": "",  # codegraph daemon 默认操作的工程根目录
     "agentsmd_enabled": True,  # 是否启用 AGENTS.md 管理
+    # 2026-10-17: /agentsmd init|update 自动生成长度上限(字符);0 = 不限制
+    "agentsmd_max_chars": 10000,
     "allowed_ids": "",  # 逗号分隔额外允许的用户 ID
     "enabled_tools": [],  # 启用的工具名列表；空 = 全部禁用（安全默认）
     "file_remove_blacklist": [],  # file_remove 用户自定义黑名单：绝对路径前缀列表
@@ -140,7 +142,7 @@ _CORE_PROVIDES_FILE_REMOVE = False
     "astrbot_plugin_spcode_toolkit",
     "elecvoid243",
     ("spcode 开发工具箱 — 提供实用开发工具, 部分实现基于Irmia DevKit插件。"),
-    "v2.28.0",
+    "v2.32.1",
 )
 class SPCodeToolkit(star.Star):
     def __init__(self, context: star.Context, config: dict = None) -> None:
@@ -182,12 +184,8 @@ class SPCodeToolkit(star.Star):
             "column_limit": _config.get("column_limit", 80),
             "tab_width": _config.get("tab_width", 8),
             "use_tab": bool(_config.get("use_tab", False)),
-            "break_before_braces": str(
-                _config.get("break_before_braces") or "attach"
-            ),
-            "pointer_alignment": str(
-                _config.get("pointer_alignment") or "right"
-            ),
+            "break_before_braces": str(_config.get("break_before_braces") or "attach"),
+            "pointer_alignment": str(_config.get("pointer_alignment") or "right"),
         }
         os.environ["CLANG_FORMAT_OPTIONS"] = json.dumps(self._clang_format_opts)
 
@@ -350,6 +348,7 @@ class SPCodeToolkit(star.Star):
 
     async def initialize(self) -> None:
         """插件激活(AstrBot 框架在 __init__ 后调用)。"""
+        self._webapi_active = True
         register_webapi_routes(self)
 
         # 构造 inta_shell 组件并写入 tools.inta_shell.runtime 模块级单例
@@ -582,7 +581,7 @@ class SPCodeToolkit(star.Star):
             ),
             "not_installed": (
                 "❌ vivado_mcp 未安装, /vivado 命令不可用。\n"
-                "   请运行 `pip install vivado-mcp` 后重启 AstrBot。"
+                "   请在插件目录运行 `python scripts/install_vivado_mcp.py` 后重启 AstrBot。"
             ),
             "not_running": (
                 "❌ vivado MCP 未运行, /vivado 命令不可用。\n"
@@ -738,6 +737,8 @@ class SPCodeToolkit(star.Star):
 
     async def terminate(self) -> None:
         """Star 框架在插件卸载/重载时调用。"""
+        # Registered callbacks can outlive the plugin instance's active lifecycle.
+        self._webapi_active = False
         from .tools.inta_shell import runtime as _inta_runtime
 
         # 清空 agentsmd 子系统 per-umo state
