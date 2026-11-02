@@ -6,12 +6,51 @@ spcode 工具箱的版本变更记录。格式参考 [Keep a Changelog](https://
 
 ## [v2.32.1] - 2026-10-31
 
+统一插件元数据、README、AGENTS.md 与本更新日志的版本标识（发布元数据一致性守卫，
+见 `tests/test_plugin_release.py`），并补齐下列此前未发布说明的功能变更。
+
+### 新增
+
+- **vivado-mcp 隔离环境集成**：新增 `scripts/install_vivado_mcp.py`，一键在插件根目录创建
+  `.venv-vivado` 隔离虚拟环境并安装 pinned `vivado-mcp==0.3.27`，不再污染 AstrBot 宿主依赖；
+  `tools/_vivado_mcp.py` 的启动器检测优先使用 `.venv-vivado` 内的 python，回退当前解释器。
+  `requirements.txt` 相应移除 `vivado-mcp` 直接依赖（改由安装脚本管理），并新增
+  `pywin32`（Windows 回收站 COM 依赖）；`.gitignore` 忽略 `.venv-vivado/`；`/vivado`
+  未安装提示改为引导运行安装脚本。
+- **宿主机文件管理（新端点，认证边界，独立于 Agent/项目权限）**：
+  - `POST /spcode/host-file-manage` — 宿主机单文件回收站删除（Windows 原生 COM 回收，
+    明确拒绝永久删除；非 Windows 走 send2trash）；
+  - `POST /spcode/host-file-write` — 宿主机文本文件保存，基于 SHA256 `base_revision`
+    的乐观并发控制（对方已改动时拒绝并返回新 revision，防覆盖他人编辑）。
+- **codegraph 安装目录检测重构**：`codegraph_install_dirs()` 提供三级候选
+  （用户配置 → 同级插件 `astrbot_plugin_tc_memory` standalone → AstrBot `external_tools`），
+  逐目录校验 `node` 与 `codegraph.js` 完整性，目录不存在 / 不完整 / 不安全时跳过并继续
+  下一候选，全部失败返回空。
+- **发布元数据一致性守卫**（`tests/test_plugin_release.py`）：断言 `metadata.yaml` 版本为
+  semver、`CHANGELOG.md` 首条版本等于 metadata 版本、README 与 AGENTS.md 顶部「当前版本」
+  与 metadata 一致——把发版时的手工核对变成可失败的测试。
+
+### 变更
+
+- **文件删除一律进系统回收站**：`DELETE /spcode/docs` 与 `POST /spcode/file-remove`
+  从直接 `unlink`（永久删除）改为 `trash_file`（Windows 原生 COM 回收 + 非 Windows
+  send2trash），回收失败返回 `trash_failed` 且**绝不回退永久删除**。
+- **git-show 的 rename/copy patch 修复**：rename/copy 行的单文件 patch 现在同时把
+  `new` 与 `old` 路径放进 pathspec（旧实现 `git show <ref> -- <new>` 会把纯 rename
+  当作 add）；`max_files` 截断前先在 name-status 表内查找目标，保证 `max_files=1`
+  时单文件 patch 仍可用；base blob 按 `old_path` 从父 commit 获取，父侧缺失时省略
+  base 字段而非报错。
+- **file-browser 目录响应重构**：目录浏览改由 `_build_directory_response` 统一构造，
+  附带父目录元数据（供前端面包屑导航）。
+- **webapi 生命周期开关**：`SPCodeToolkit` 新增 `_webapi_active` 标志，`terminate()`
+  置为 `False` 后所有 `/spcode/*` 端点直接返回 disabled——已注册回调不得超出插件
+  实例的活跃生命周期。
+
 ### 修复
 
-- 统一 `metadata.yaml`、`main.py` 插件注册、README、AGENTS.md 与本更新日志的版本标识，修复插件版本与文档版本不一致的问题。
+- 统一 `metadata.yaml`、`main.py` 插件注册、README、AGENTS.md 与本更新日志的版本标识，
+  修复插件版本与文档版本不一致的问题。
 - 补齐 v2.32.0 的渐进式 Git Diff 发布说明。
-
-本版本不改变运行行为。
 
 ## [v2.32.0] - 2026-10-25
 
@@ -35,6 +74,10 @@ AGENTS.md 自动生成质量改造：提示词按 Codex `/init` 风格重写、�
   - 采集范围遵循 `git -C <dir>` 语义：目录是子目录时得到的是整仓历史，这是 Git 的固有行为。
 - **配置项 `agentsmd_max_chars`**（`int`，默认 `10000`）：`/agentsmd init` 与 `/agentsmd update`
   自动生成内容的长度上限（字符数）。`0`（或负数）= 不限制。
+- **发布元数据一致性守卫**（`tests/test_plugin_release.py`）：断言 `metadata.yaml` 版本为
+  semver、`CHANGELOG.md` 首条版本等于 metadata 版本、README 与 AGENTS.md 顶部「当前版本」
+  与 metadata 一致——版本号散落四处、历史上确实漂移过（README 曾长期停在 v2.23.2），
+  把这层契约变成可失败的测试而非靠发版时手工核对。
 
 ### 变更
 
