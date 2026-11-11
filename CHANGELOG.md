@@ -4,53 +4,45 @@ spcode 工具箱的版本变更记录。格式参考 [Keep a Changelog](https://
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。本文件由 AstrBot Dashboard 插件页的
 「更新日志」按钮直接读取并渲染。
 
-## [v2.32.1] - 2026-10-31
-
-统一插件元数据、README、AGENTS.md 与本更新日志的版本标识（发布元数据一致性守卫，
-见 `tests/test_plugin_release.py`），并补齐下列此前未发布说明的功能变更。
-
-### 新增
-
-- **vivado-mcp 隔离环境集成**：新增 `scripts/install_vivado_mcp.py`，一键在插件根目录创建
-  `.venv-vivado` 隔离虚拟环境并安装 pinned `vivado-mcp==0.3.27`，不再污染 AstrBot 宿主依赖；
-  `tools/_vivado_mcp.py` 的启动器检测优先使用 `.venv-vivado` 内的 python，回退当前解释器。
-  `requirements.txt` 相应移除 `vivado-mcp` 直接依赖（改由安装脚本管理），并新增
-  `pywin32`（Windows 回收站 COM 依赖）；`.gitignore` 忽略 `.venv-vivado/`；`/vivado`
-  未安装提示改为引导运行安装脚本。
-- **宿主机文件管理（新端点，认证边界，独立于 Agent/项目权限）**：
-  - `POST /spcode/host-file-manage` — 宿主机单文件回收站删除（Windows 原生 COM 回收，
-    明确拒绝永久删除；非 Windows 走 send2trash）；
-  - `POST /spcode/host-file-write` — 宿主机文本文件保存，基于 SHA256 `base_revision`
-    的乐观并发控制（对方已改动时拒绝并返回新 revision，防覆盖他人编辑）。
-- **codegraph 安装目录检测重构**：`codegraph_install_dirs()` 提供三级候选
-  （用户配置 → 同级插件 `astrbot_plugin_tc_memory` standalone → AstrBot `external_tools`），
-  逐目录校验 `node` 与 `codegraph.js` 完整性，目录不存在 / 不完整 / 不安全时跳过并继续
-  下一候选，全部失败返回空。
-- **发布元数据一致性守卫**（`tests/test_plugin_release.py`）：断言 `metadata.yaml` 版本为
-  semver、`CHANGELOG.md` 首条版本等于 metadata 版本、README 与 AGENTS.md 顶部「当前版本」
-  与 metadata 一致——把发版时的手工核对变成可失败的测试。
-
-### 变更
-
-- **文件删除一律进系统回收站**：`DELETE /spcode/docs` 与 `POST /spcode/file-remove`
-  从直接 `unlink`（永久删除）改为 `trash_file`（Windows 原生 COM 回收 + 非 Windows
-  send2trash），回收失败返回 `trash_failed` 且**绝不回退永久删除**。
-- **git-show 的 rename/copy patch 修复**：rename/copy 行的单文件 patch 现在同时把
-  `new` 与 `old` 路径放进 pathspec（旧实现 `git show <ref> -- <new>` 会把纯 rename
-  当作 add）；`max_files` 截断前先在 name-status 表内查找目标，保证 `max_files=1`
-  时单文件 patch 仍可用；base blob 按 `old_path` 从父 commit 获取，父侧缺失时省略
-  base 字段而非报错。
-- **file-browser 目录响应重构**：目录浏览改由 `_build_directory_response` 统一构造，
-  附带父目录元数据（供前端面包屑导航）。
-- **webapi 生命周期开关**：`SPCodeToolkit` 新增 `_webapi_active` 标志，`terminate()`
-  置为 `False` 后所有 `/spcode/*` 端点直接返回 disabled——已注册回调不得超出插件
-  实例的活跃生命周期。
+## [v2.34.1] - 2026-11-08
 
 ### 修复
 
-- 统一 `metadata.yaml`、`main.py` 插件注册、README、AGENTS.md 与本更新日志的版本标识，
-  修复插件版本与文档版本不一致的问题。
+- plan 模式不再禁用 `astrbot_execute_shell` / `astrbot_shell_session`：只读模式保留 shell 执行，旧配置中仍列出的这两项会被忽略；Windows 下由只读文件沙盒限制写入，其他平台由 shell 工具自身拒绝写入。
+
+## [v2.34.0] - 2026-11-07
+
+### 变更
+
+- 项目加载改为“选路径即加载”：只登记工作目录；目录内已有 `AGENTS.md` 时注入 system prompt，不存在时不再自动调用 LLM 生成。
+- 项目加载不再自动执行 codegraph init；索引改由 `/codegraph init` 或 WebUI 的 Codegraph 管理页手动初始化。
+- `/project load` 与 `POST /spcode/project-load` 共用同一条流水线；`force` / `replace` 改为原子替换，新路径校验与 AGENTS.md 注入成功后才替换旧项目，失败时保留旧项目。
+- `GET /spcode/project-status` 新增 `agents_md` 字段；`no_codegraph` 仅保留兼容、不再产生行为。
+
+## [v2.33.1] - 2026-11-04
+
+### 修复
+
+- 运行包构建时为 Vivado MCP 的 TCL 会话、GUI 启动器、进程清理与 Verilog 编译检查补充 Windows `CREATE_NO_WINDOW`，避免 `pythonw.exe` 宿主下闪现控制台。
+- 同时修补 ruff、clang-format、cppcheck Python 包装器和辅助脚本的子进程调用，共 24 处；源码补丁可重复应用，清单与校验值随运行包分发。
+- 新增真实 pythonw 回归验证，并将插件源码检查与运行包依赖检查分开。使用旧运行包时需重新构建或部署新版运行包。
+
+## [v2.33.0] - 2026-11-04
+
+### 变更
+
+- 新增 Windows x64 独立工具运行包：包含 CPython 解释器、标准库、MSVC DLL 与锁定的工具依赖，可移动目录、离线部署。
+- Vivado MCP、ruff、clang-format、cppcheck、CRAP 分析、文件搜索和插件回收站操作统一使用运行包；不再向 AstrBot 宿主环境安装这些依赖，也不回退到宿主工具。
+- 随包提供 cpplint；保留现有 C/C++ 检查流程。`install_vivado_mcp.py` 改为统一运行包构建器的兼容入口。
+
+## [v2.32.1] - 2026-10-31
+
+### 修复
+
+- 统一 `metadata.yaml`、`main.py` 插件注册、README、AGENTS.md 与本更新日志的版本标识，修复插件版本与文档版本不一致的问题。
 - 补齐 v2.32.0 的渐进式 Git Diff 发布说明。
+
+本版本不改变运行行为。
 
 ## [v2.32.0] - 2026-10-25
 
@@ -74,10 +66,6 @@ AGENTS.md 自动生成质量改造：提示词按 Codex `/init` 风格重写、�
   - 采集范围遵循 `git -C <dir>` 语义：目录是子目录时得到的是整仓历史，这是 Git 的固有行为。
 - **配置项 `agentsmd_max_chars`**（`int`，默认 `10000`）：`/agentsmd init` 与 `/agentsmd update`
   自动生成内容的长度上限（字符数）。`0`（或负数）= 不限制。
-- **发布元数据一致性守卫**（`tests/test_plugin_release.py`）：断言 `metadata.yaml` 版本为
-  semver、`CHANGELOG.md` 首条版本等于 metadata 版本、README 与 AGENTS.md 顶部「当前版本」
-  与 metadata 一致——版本号散落四处、历史上确实漂移过（README 曾长期停在 v2.23.2），
-  把这层契约变成可失败的测试而非靠发版时手工核对。
 
 ### 变更
 

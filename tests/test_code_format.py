@@ -332,22 +332,22 @@ def test_format_is_idempotent(unformatted_cpp: Path, fake_clang_format_run):
 def test_format_clang_format_not_installed_suggests_install(
     unformatted_cpp: Path, no_clang_format
 ):
-    """clang-format 不可用时,proposal 应提示 pip install clang-format。"""
+    """clang-format 不可用时,proposal 应提示 python scripts/install_tool_runtime.py。"""
     r = code_format.format(str(unformatted_cpp))
     assert r["ok"] is False
     assert r["proposal"]
-    assert "pip install clang-format" in r["proposal"]
+    assert "python scripts/install_tool_runtime.py" in r["proposal"]
 
 
 # ── 12. ruff 不安装 → proposal 含安装提示 ────────
 
 
 def test_format_ruff_not_installed(unformatted_py: Path, no_ruff):
-    """ruff 不可用 → ok=False + 提示 pip install ruff。"""
+    """ruff 不可用 → ok=False + 提示 python scripts/install_tool_runtime.py。"""
     r = code_format.format(str(unformatted_py))
     assert r["ok"] is False
     assert r["error"] == "ruff 未安装"
-    assert "pip install ruff" in r["proposal"]
+    assert "python scripts/install_tool_runtime.py" in r["proposal"]
 
 
 # ── 13. FunctionTool 包装: record_and_run 模板 ───
@@ -578,8 +578,8 @@ def test_format_crlf_source_binary_passthrough(tmp_path: Path, fake_clang_format
 # ── 21. ruff 调用走 python -m,不走路径检测 ──────
 
 
-def test_format_ruff_uses_python_m_directly(monkeypatch, unformatted_py: Path):
-    """ruff 调用必须用 ``[sys.executable, "-m", "ruff", "format", ...]``。"""
+def test_format_ruff_uses_bundled_native_binary(monkeypatch, unformatted_py: Path):
+    """The fixed Rust executable must not search host Python or user site-packages."""
     captured: dict = {}
 
     def fake_run(cmd, **kwargs):
@@ -591,11 +591,8 @@ def test_format_ruff_uses_python_m_directly(monkeypatch, unformatted_py: Path):
     code_format.format(str(unformatted_py))
 
     cmd = captured["cmd"]
-    assert cmd[0] == sys.executable, f"应走 sys.executable,实际: {cmd[0]}"
-    assert "-m" in cmd
-    assert "ruff" in cmd
+    assert cmd[:1] == code_format.bundled_binary("ruff")
     assert "format" in cmd
-    assert not any(part.endswith("ruff.exe") for part in cmd)
 
 
 # ── 22. 编码字节级保真 (GBK / UTF-8 BOM) ──
@@ -694,201 +691,30 @@ def test_format_accepts_legacy_style(unformatted_cpp: Path, fake_clang_format_ru
     assert "IndentWidth: 4" in style_arg
 
 
-# ── 24. _find_clang_format 定位顺序(解释器环境优先) ──
-#
-# v2.32(2026-10-30):_find_clang_format 新增可运行性探测(--version)与
-# pip 包内 data/bin 兜底(修复坏 launcher 命中)。顺序逻辑不变,以下用例
-# mock 掉探测与 pip 候选,专注验证"存在性 + 顺序"。
+# ── Bundled executable discovery ─────────────────────────────────────
 
 
-def _exe_name() -> str:
-    return "clang-format.exe" if sys.platform == "win32" else "clang-format"
+def test_find_clang_format_uses_runtime_package(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tools import _tool_runtime
+
+    root = tmp_path / "runtime"
+    monkeypatch.setattr(_tool_runtime, "runtime_root", lambda: root)
+    executable = "clang-format.exe" if sys.platform == "win32" else "clang-format"
+    native = root / "python/Lib/site-packages/clang_format/data/bin" / executable
+    native.parent.mkdir(parents=True)
+    native.write_bytes(b"MZ")
+    assert code_format._find_clang_format() == [str(native)]
 
 
-def _mock_find_env(monkeypatch, *, usable: bool = True, pip: str | None = None):
-    """屏蔽可运行性探测与 pip 候选,让用例聚焦候选顺序。"""
-    monkeypatch.setattr(code_format, "_clang_format_usable", lambda exe: usable)
-    monkeypatch.setattr(code_format, "_pip_data_bin_clang_format", lambda: pip)
+def test_find_clang_format_does_not_use_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tools import _tool_runtime
 
-
-def test_find_clang_format_prefers_current_env_sibling(monkeypatch, tmp_path: Path):
-    """venv 布局:pip 入口与 python 同目录 → 直接命中,不问 PATH。"""
-    py = tmp_path / ("python.exe" if sys.platform == "win32" else "python")
-    exe = tmp_path / _exe_name()
-    exe.write_bytes(b"MZ")
-    monkeypatch.setattr(code_format.sys, "executable", str(py))
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: None)
-    _mock_find_env(monkeypatch)
-
-    assert code_format._find_clang_format() == [str(exe)]
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="conda Scripts/ 布局仅 Windows")
-def test_find_clang_format_conda_scripts_layout(monkeypatch, tmp_path: Path):
-    """conda 布局:python.exe 在 env 根,pip 入口在 <env>/Scripts/。"""
-    monkeypatch.setattr(code_format.sys, "executable", str(tmp_path / "python.exe"))
-    scripts_exe = tmp_path / "Scripts" / "clang-format.exe"
-    scripts_exe.parent.mkdir()
-    scripts_exe.write_bytes(b"MZ")
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: None)
-    _mock_find_env(monkeypatch)
-
-    assert code_format._find_clang_format() == [str(scripts_exe)]
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="候选双命中场景需拼 win32 布局")
-def test_find_clang_format_sibling_shadows_scripts(monkeypatch, tmp_path: Path):
-    """同目录与 Scripts/ 同时存在时,同目录(venv 布局)优先。"""
-    monkeypatch.setattr(code_format.sys, "executable", str(tmp_path / "python.exe"))
-    sibling = tmp_path / "clang-format.exe"
-    sibling.write_bytes(b"MZ")
-    scripts = tmp_path / "Scripts"
-    scripts.mkdir()
-    (scripts / "clang-format.exe").write_bytes(b"MZ")
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: None)
-    _mock_find_env(monkeypatch)
-
-    assert code_format._find_clang_format() == [str(sibling)]
-
-
-def test_find_clang_format_falls_back_to_which(monkeypatch, tmp_path: Path):
-    """当前环境未安装 → shutil.which 全局兜底。"""
-    global_exe = tmp_path / "global" / _exe_name()
-    global_exe.parent.mkdir()
-    global_exe.write_bytes(b"MZ")
-    # 解释器指向空目录:同级/Scripts 候选均不存在
-    monkeypatch.setattr(
-        code_format.sys, "executable", str(tmp_path / "nowhere" / "python")
-    )
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: str(global_exe))
-    _mock_find_env(monkeypatch)
-
-    assert code_format._find_clang_format() == [str(global_exe)]
-
-
-def test_find_clang_format_returns_empty_when_absent(monkeypatch, tmp_path: Path):
-    """三级全部落空 → 返回 []。"""
-    monkeypatch.setattr(
-        code_format.sys, "executable", str(tmp_path / "nowhere" / "python")
-    )
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: None)
-    _mock_find_env(monkeypatch)
-
+    monkeypatch.setattr(_tool_runtime, "runtime_root", lambda: tmp_path / "missing")
     assert code_format._find_clang_format() == []
-
-
-# ── 24.5 可运行性探测 + 坏 launcher 兜底(2026-10-30) ──
-
-
-def _fake_run(returncode: int, stdout: bytes = b""):
-    return subprocess.CompletedProcess(
-        args=["clang-format", "--version"],
-        returncode=returncode,
-        stdout=stdout,
-        stderr=b"",
-    )
-
-
-def test_clang_format_usable_true(monkeypatch):
-    """--version 返回 0 且输出含 clang-format → 可用。"""
-    monkeypatch.setattr(
-        code_format.subprocess,
-        "run",
-        lambda *a, **k: _fake_run(0, b"clang-format version 22.1.8\n"),
-    )
-    assert code_format._clang_format_usable(r"C:\clang-format.exe") is True
-
-
-def test_clang_format_usable_rejects_broken_launcher(monkeypatch):
-    """坏 launcher:退出码 1、零输出 → 不可用。"""
-    monkeypatch.setattr(
-        code_format.subprocess, "run", lambda *a, **k: _fake_run(1)
-    )
-    assert code_format._clang_format_usable(r"C:\clang-format.exe") is False
-
-
-def test_clang_format_usable_rejects_wrong_output(monkeypatch):
-    """退出码 0 但输出不含 clang-format → 不可用(防同名 exe 误判)。"""
-    monkeypatch.setattr(
-        code_format.subprocess, "run", lambda *a, **k: _fake_run(0, b"other tool\n")
-    )
-    assert code_format._clang_format_usable(r"C:\clang-format.exe") is False
-
-
-def test_clang_format_usable_survives_exception(monkeypatch):
-    """子进程异常(损坏 exe 无法启动)→ 不可用,不抛。"""
-    def boom(*a, **k):
-        raise OSError("启动失败")
-
-    monkeypatch.setattr(code_format.subprocess, "run", boom)
-    assert code_format._clang_format_usable(r"C:\clang-format.exe") is False
-
-
-def test_clang_format_usable_rejects_empty(monkeypatch):
-    """空路径 → 直接不可用,不发子进程。"""
-    assert code_format._clang_format_usable("") is False
-
-
-def test_find_clang_format_skips_unusable_candidate(monkeypatch, tmp_path: Path):
-    """第一个候选存在但不可用(坏 launcher)→ 跳过,返回第二个可用候选。"""
-    monkeypatch.setattr(code_format.sys, "executable", str(tmp_path / "python.exe"))
-    bad = tmp_path / "Scripts" / "clang-format.exe"
-    bad.parent.mkdir()
-    bad.write_bytes(b"MZ")
-    good = tmp_path / "good" / "clang-format.exe"
-    good.parent.mkdir()
-    good.write_bytes(b"MZ")
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: str(good))
-    monkeypatch.setattr(
-        code_format, "_clang_format_usable", lambda exe: str(Path(exe)) == str(good)
-    )
-    monkeypatch.setattr(code_format, "_pip_data_bin_clang_format", lambda: None)
-
-    assert code_format._find_clang_format() == [str(good)]
-
-
-def test_find_clang_format_all_unusable_returns_empty(monkeypatch, tmp_path: Path):
-    """全部候选存在但不可用 → []。"""
-    monkeypatch.setattr(code_format.sys, "executable", str(tmp_path / "python.exe"))
-    exe = tmp_path / "clang-format.exe"
-    exe.write_bytes(b"MZ")
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: None)
-    monkeypatch.setattr(code_format, "_clang_format_usable", lambda e: False)
-    monkeypatch.setattr(code_format, "_pip_data_bin_clang_format", lambda: None)
-
-    assert code_format._find_clang_format() == []
-
-
-def test_find_clang_format_pip_data_bin_fallback(monkeypatch, tmp_path: Path):
-    """坏 Scripts launcher 被 pip 包内 data/bin 真实 exe 兜底(修复场景)。"""
-    monkeypatch.setattr(code_format.sys, "executable", str(tmp_path / "python.exe"))
-    bad = tmp_path / "Scripts" / "clang-format.exe"
-    bad.parent.mkdir()
-    bad.write_bytes(b"MZ")
-    pip_exe = (
-        tmp_path / "site-packages" / "clang_format" / "data" / "bin" / _exe_name()
-    )
-    pip_exe.parent.mkdir(parents=True)
-    pip_exe.write_bytes(b"MZ")
-    monkeypatch.setattr(code_format, "_pip_data_bin_clang_format", lambda: str(pip_exe))
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: None)
-    monkeypatch.setattr(
-        code_format, "_clang_format_usable", lambda exe: str(Path(exe)) == str(pip_exe)
-    )
-
-    assert code_format._find_clang_format() == [str(pip_exe)]
-
-
-def test_find_clang_format_dedups_candidates(monkeypatch, tmp_path: Path):
-    """同一文件同时命中多级候选 → 只返回一次。"""
-    monkeypatch.setattr(code_format.sys, "executable", str(tmp_path / "python.exe"))
-    exe = tmp_path / "clang-format.exe"
-    exe.write_bytes(b"MZ")
-    monkeypatch.setattr(code_format.shutil, "which", lambda n: str(exe))
-    monkeypatch.setattr(code_format, "_clang_format_usable", lambda e: True)
-    monkeypatch.setattr(code_format, "_pip_data_bin_clang_format", lambda: None)
-
-    assert code_format._find_clang_format() == [str(exe)]
 
 
 # ── 25. 集成测试(真实 clang-format) ──

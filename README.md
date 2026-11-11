@@ -1,6 +1,6 @@
 # spcode 工具箱
 
-> **当前版本: v2.32.1** · 作者: elecvoid243 · [更新日志](CHANGELOG.md)
+> **当前版本: v2.34.1** · 作者: elecvoid243 · [更新日志](CHANGELOG.md)
 
 AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用工具，并附带一套供 Dashboard 消费的 Web API。
 
@@ -16,7 +16,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | 文件搜索 | `es_search` Everything/locate/fd/Python 兜底文件名搜索 |
 | 任务管理 | `todo_*` 6 工具，LLM 自我管理跨会话持久化任务清单 |
 | 交互式 Shell | `astrbot_inta_shell_*` 5 工具，多轮双向 Shell 会话管理 |
-| 项目加载 | `/project load|unload|status` 一键组合 agentsmd + codegraph |
+| 项目加载 | `/project load|unload|status` 加载目录；AGENTS.md 存在则注入，不自动生成、不自动初始化 codegraph |
 | Plan/Build 模式 | `/plan` 禁用写工具进入只读调研；`/build` 还原 |
 | Web API | 31 条 `/spcode/*` 路由，供 Dashboard 实时拉取项目状态/文件树/git 信息 |
 
@@ -46,7 +46,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 将 FPGA 开发助手 vivado-mcp（21 个 `mcp_vivado__*` 工具）集成到 spcode。
 
-**安装**: `pip install vivado-mcp`
+**安装**：部署下文的独立工具运行包，或运行 `python scripts/install_tool_runtime.py`。
 
 **配置**: `vivado.enabled=true`，可选 `vivado.executable`（Vivado 工具链路径，留空走自动检测）。
 
@@ -83,7 +83,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 | 命令 | 描述 |
 |------|------|
-| `/project load <文件夹路径>` | 一键组合 `agentsmd init+load` + `codegraph init` + 注入 codegraph 优先使用指引。需同时启用 agentsmd 和 codegraph |
+| `/project load <文件夹路径>` | 加载项目目录，并把目录内已存在的 `AGENTS.md` 注入 system_prompt。不会自动生成 AGENTS.md，也不会自动执行 codegraph init |
 | `/project unload` | 清掉 AGENTS.md 注入，把 codegraph 默认项目指回配置值 |
 | `/project status` | 查看当前会话已加载项目信息 |
 
@@ -173,7 +173,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
-| `plan_mode_blocked_tools` | 字符串列表 | 见下 | `/plan` 激活时禁用执行的工具名（schema 仍对 LLM 可见，调用返回 Permission denied）。默认走 strict 模式，禁用所有 spcode 写工具 + AstrBot 内建文件写编辑工具 |
+| `plan_mode_blocked_tools` | 字符串列表 | 见下 | `/plan` 激活时禁用执行的工具名（schema 仍对 LLM 可见，调用返回 Permission denied）。默认走 strict 模式，禁用所有 spcode 写工具 + AstrBot 内建文件写编辑工具；`astrbot_execute_shell` / `astrbot_shell_session` 始终保留（Windows 下在只读沙盒内运行，其他平台由工具自身拒绝写入） |
 | `plan_mode_reminder` | 文本 | 内置英文模板 | 切换到 plan 模式时给 LLM 的提醒文本，作为 `<system-reminder>` 注入。支持 `{blocked}` 占位符替换为实际黑名单列表。留空则不注入 |
 
 默认 `plan_mode_blocked_tools`：
@@ -216,7 +216,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 | 工具 | 可选依赖 | 缺失时行为 |
 |------|----------|-----------|
-| `code_check` (Python) | ruff (`pip install ruff`) | 返回安装提示 |
+| `code_check` (Python) | 独立运行包中的 ruff | 返回运行包安装提示 |
 | `code_check` (C/C++) | cppcheck（先跑正确性检查）+ clang-format（后跑格式检查） | 返回安装提示 |
 | `code_format` (Python) | ruff | 返回安装提示 |
 | `code_format` (C/C++/Java/JS/TS/C#) | clang-format | 返回安装提示 |
@@ -224,7 +224,8 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | `es_search` (Windows) | Everything + es.exe | 返回安装提示 |
 | `es_search` (Linux/macOS) | locate / fd / Python 兜底 | 自动降级到 Python `os.walk` |
 
-`requirements.txt`（lint + 运行时依赖）：`ruff`、`clang-format`、`send2trash`。
+工具依赖由下文的独立运行包提供，版本锁定于 `scripts/runtime-requirements.lock`。
+`requirements.txt` 不再向 AstrBot 宿主环境安装这些依赖。
 
 ## 工具详解
 
@@ -357,12 +358,12 @@ todo_clear()
 
 **迁移说明：** v2.6 之前的单工具 `todo_list(action=...)` 已废弃为 stub。`todo_modify` 仅在 v2.6 ~ v2.11 之间存在，v2.12 起彻底删除。升级到 v2.12 后，老 config 中显式列出的 `todo_modify` 会被 `filter_enabled_tools()` 报告为 `unknown`，引导用户改用 `todo_list` 组别名。
 
-### /project load & /project unload & /project status - 项目一键加载/卸载（v2.7+）
+### /project load & /project unload & /project status - 项目加载/卸载（v2.7+，2026-11-07 重设计）
 
-把"加载项目"从 4 步压缩为 1 步。需在配置中**同时**启用 agentsmd 和 codegraph。
+项目加载只有两件事：登记工作目录；如果目录内**已经存在** `AGENTS.md`，把它注入 system_prompt。加载不会生成 AGENTS.md，也不会自动初始化 codegraph 索引（后者请用 `/codegraph init` 或 WebUI 的 Codegraph 管理页手动执行）。
 
 ```text
-# 一键加载：自动执行 agentsmd init+load、codegraph init（建索引）、注入 codegraph 优先使用指引
+# 加载：登记目录；有 AGENTS.md 就注入，没有就跳过
 /project load C:/Users/me/projects/myapp
 
 # 卸载：清掉 AGENTS.md 注入，把 codegraph 默认项目指回配置中的 codegraph_project
@@ -372,11 +373,11 @@ todo_clear()
 /project status
 ```
 
-**前置条件**：`agentsmd_enabled = true` **AND** `codegraph_enabled = true`。任一关闭时命令会拒绝执行并提示。
+**功能开关**：`agentsmd_enabled = false` 时仍可加载项目，只是跳过 AGENTS.md 注入；`codegraph_enabled` 不再影响项目加载。
 
 **重复 load 防护**：当前会话已加载项目时再次 `/project load` 会被拒绝（需先 `/project unload`），避免半残状态。
 
-**注入行为**：加载成功后，system_prompt 末尾会追加"优先使用 codegraph 工具"指引，引导 LLM 在该项目中调用 `codegraph_explore` 进行语义搜索（codegraph ≥ 1.5 默认仅暴露该工具），而不是退而使用低效的 `astrbot_file_grep_tool`。
+**注入行为**：加载成功后，system_prompt 末尾会追加"优先使用 codegraph 工具"指引，引导 LLM 在该项目中调用 `codegraph_explore` 进行语义搜索（codegraph ≥ 1.5 默认仅暴露该工具），而不是退而使用低效的 `astrbot_file_grep_tool`。该指引不依赖加载时初始化索引——索引由用户手动建立，未建立时 `codegraph_explore` 会返回可诊断的错误。
 
 ### /plan 与 /build - Plan/Build 模式（v2.8）
 
@@ -550,7 +551,7 @@ astrbot_plugin_spcode_toolkit/
 ├── main.py                       # 插件入口：注册工具/命令/事件 + L1 鉴权 + 多个 @filter.on_llm_request 钩子
 ├── metadata.yaml                 # 插件元信息（AstrBot 加载识别）
 ├── _conf_schema.json             # WebUI 配置 schema（分组结构）
-├── requirements.txt              # lint + 运行时依赖：ruff, clang-format, send2trash
+├── requirements.txt              # 宿主依赖说明；工具依赖使用独立运行包
 ├── README.md                     # 本文件
 ├── AGENTS.md                     # 供 coding agent 使用的项目规范
 │
@@ -795,17 +796,50 @@ out of the final check-to-replace interval. The old relative API and Git safety
 checks retain their original meaning and scope.
 
 
-### Vivado MCP isolated runtime
+### 独立工具运行包（Windows x64）
 
-Vivado MCP is pinned to **0.3.27**. It requires MCP SDK 2.x, while AstrBot
-uses SDK 1.x. Install or update the server in this plugin's isolated environment:
+插件的工具操作统一使用 `runtime/python/python.exe`。这是包含解释器、标准库和
+DLL 的 CPython **3.13.12** 发行包，可以随插件移动目录；运行时无需 conda、venv
+或宿主 Python 的第三方依赖。
 
-```bash
-python scripts/install_vivado_mcp.py
+运行包包含 Vivado MCP **0.3.27**（MCP SDK **2.3.0**）、ruff、clang-format、cpplint、
+cppcheck（原生版本 **2.22.0**）、crap4py、lizard、Send2Trash、pywin32 和 python-ripgrep。
+clang-format / cppcheck 所需的 MSVC DLL 也一并部署。确切版本见
+`scripts/runtime-requirements.lock` 与运行包内的 `requirements.lock`。
+
+**离线部署**：将 `spcode-tool-runtime-win-amd64.zip` 解压到插件根目录，形成
+`runtime/python/python.exe` 和 `runtime/manifest.json`，然后重启 AstrBot。
+ZIP 旁的 `.sha256` 文件可用于核对压缩包完整性。
+
+**重新构建或更新**：在 Windows x64 上执行以下命令。构建阶段使用的 Python 仅用于
+下载与安装；成品解释器来自经过 SHA-256 校验的官方嵌入式发行包。
+
+```powershell
+python scripts/install_tool_runtime.py --archive dist/spcode-tool-runtime-win-amd64.zip
 ```
 
-The plugin automatically prefers `.venv-vivado` when starting its stdio server.
-Run the installer again in the deployed plugin directory when deploying this
-source checkout. The installer does not update the host Python environment.
-Existing installations in the host environment remain a fallback. Guidance is
-injected only while Vivado integration is enabled and the server is connected.
+`scripts/install_vivado_mcp.py` 保留为相同构建流程的兼容入口。构建默认读取锁定依赖，
+也可通过 `--requirements scripts/runtime-requirements.txt` 重新解析依赖。
+
+v2.33.1 运行包会在构建时修补 Vivado MCP 和工具包装器的子进程调用，Windows 下
+统一传入 `CREATE_NO_WINDOW`，避免 AstrBot 使用 `pythonw.exe` 启动时弹出额外控制台。
+Vivado 的 GUI 模式仍按原有方式显示应用界面。已有 v2.33.0 运行包的用户须更新
+`runtime/` 或重新构建，源码更新本身不会修改已部署的 wheel。
+补丁列表与源码校验值记录在 `runtime/manifest.json` 的 `source_patches` 中；
+依赖升级出现未经审查的新启动位置时构建会中止。详见
+[外部程序启动检查](docs/tool-runtime-process-audit.md)。
+
+`code_format`、`code_check`、`code_crap`、文件搜索和插件提供的回收站操作均通过独立进程执行。
+工具缺失或运行包不完整时返回结构化错误，不会改用宿主环境。`cpplint` 随包提供；
+现有 C/C++ 检查仍为 cppcheck 正确性检查加 clang-format 格式检查。
+历史 `cppcheck_path` 配置键予以保留，当前工具固定使用运行包中的 cppcheck。
+
+可以直接核对工具版本：
+
+```powershell
+.\runtime\python\python.exe -I -m ruff --version
+.\runtime\python\python.exe -I -m cpplint --version
+```
+
+Vivado 工具链本体仍需安装，并通过原有 `vivado_executable` 或 `VIVADO_PATH` 配置。
+Vivado MCP 指引仅在集成启用且服务器已连接时注入。
