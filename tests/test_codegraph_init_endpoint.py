@@ -59,6 +59,7 @@ def test_success():
             "substep_messages": ["✅ codegraph 初始化完成: C:/proj"],
             "reason": None,
             "initialized": True,
+            "mode": "init",
         }
     )
     result = asyncio.run(
@@ -66,7 +67,30 @@ def test_success():
     )
     assert result["data"]["success"] is True
     assert result["data"]["initialized"] is True
+    assert result["data"]["mode"] == "init"
     assert result["data"]["directory"] == "C:/proj"
+
+
+def test_sync_success_passes_mode_through():
+    """已索引目录走增量更新:success=True, mode="sync"。"""
+    plugin = _make_plugin(
+        silent_result={
+            "ok": True,
+            "directory": "C:/proj",
+            "substep_messages": [
+                "⏳ 正在 增量更新 codegraph 索引 C:/proj...",
+                "✅ codegraph 索引已更新(增量): C:/proj",
+            ],
+            "reason": None,
+            "initialized": True,
+            "mode": "sync",
+        }
+    )
+    result = asyncio.run(
+        handle(plugin, umo="u1", body={"umo": "u1", "directory": "C:/proj"})
+    )
+    assert result["data"]["success"] is True
+    assert result["data"]["mode"] == "sync"
 
 
 def test_path_invalid_maps_to_path_unsafe():
@@ -163,16 +187,30 @@ class TestInitSilent:
         assert result["ok"] is True
         assert result["initialized"] is True
         assert result["reason"] is None
+        assert result["mode"] == "init"
 
-    def test_force_retry_success_is_ok(self):
+    def test_sync_success_is_ok(self):
+        """已有索引 → 增量更新成功:ok + mode=sync(initialized 仍为 True)。"""
         result = self._run_silent(
             [
-                "⚠️ 目标目录已初始化 codegraph,自动用 --force 重试...",
-                "✅ codegraph 重新初始化完成: C:/proj",
+                "⏳ 正在 增量更新 codegraph 索引 C:/proj...",
+                "✅ codegraph 索引已更新(增量): C:/proj",
             ]
         )
         assert result["ok"] is True
         assert result["initialized"] is True
+        assert result["mode"] == "sync"
+
+    def test_sync_fallback_success_is_mode_sync(self):
+        """init 报已初始化 → sync 兜底成功,同样记 mode=sync。"""
+        result = self._run_silent(
+            [
+                "⚠️ 目标目录已有 codegraph 索引,改用 sync 增量更新...",
+                "✅ codegraph 索引已更新(增量, sync 兜底): C:/proj",
+            ]
+        )
+        assert result["ok"] is True
+        assert result["mode"] == "sync"
 
     def test_first_message_failure_is_path_invalid(self):
         result = self._run_silent(["❌ 目录不存在: C:/nope"])
@@ -198,3 +236,4 @@ class TestInitSilent:
         )
         assert result["ok"] is False
         assert result["reason"] == "codegraph_error"
+        assert result["mode"] is None

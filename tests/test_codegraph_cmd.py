@@ -11,9 +11,11 @@ _PROJECT_PARENT = Path(__file__).resolve().parent.parent.parent
 if str(_PROJECT_PARENT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_PARENT))
 from astrbot_plugin_spcode_toolkit import main as _main_mod  # noqa: E402
+from tools.codegraph.manager import CodegraphManager  # noqa: E402
 
 SPCodeToolkit = _main_mod.SPCodeToolkit
 _MAIN_MODULE_PATH = "astrbot_plugin_spcode_toolkit.main"
+_MANAGER_MODULE_PATH = "tools.codegraph.manager"
 
 
 def _make_plugin(blacklist=None, project="", install_dir="/fake/install/dir"):
@@ -42,6 +44,19 @@ async def _drain(agen):
     return out
 
 
+def _make_proj(tmp_path):
+    """建一个含代码文件的临时项目目录(init 要求目录下有代码文件)。"""
+    p = tmp_path / "proj"
+    p.mkdir()
+    (p / "main.py").write_text("", encoding="utf-8")
+    return p
+
+
+def _mgr(plugin):
+    """被测入口：CodegraphManager(PR-6 起命令薄壳只做委托)。"""
+    return CodegraphManager(plugin)
+
+
 def _make_event():
     event = MagicMock()
     event.plain_result = lambda x: f"RESULT: {x}"
@@ -55,7 +70,7 @@ def test_init_rejects_dotdot(tmp_path):
     plugin = _make_plugin()
     event = _make_event()
     msgs = _collect_async_gen(
-        plugin._codegraph_init_or_uninit(event, "../etc", init=True)
+        _mgr(plugin).init(event, "../etc")
     )
     assert any(".." in m for m in msgs)
 
@@ -64,7 +79,7 @@ def test_init_rejects_system_dir():
     plugin = _make_plugin()
     event = _make_event()
     msgs = _collect_async_gen(
-        plugin._codegraph_init_or_uninit(event, "C:/Windows/System32", init=True)
+        _mgr(plugin).init(event, "C:/Windows/System32")
     )
     assert any("黑名单" in m for m in msgs)
 
@@ -75,7 +90,7 @@ def test_init_rejects_user_blacklist(tmp_path):
     plugin = _make_plugin(blacklist=[str(tmp_path)])
     event = _make_event()
     msgs = _collect_async_gen(
-        plugin._codegraph_init_or_uninit(event, str(target), init=True)
+        _mgr(plugin).init(event, str(target))
     )
     assert any("黑名单" in m for m in msgs)
 
@@ -84,7 +99,7 @@ def test_init_rejects_nonexistent(tmp_path):
     plugin = _make_plugin()
     event = _make_event()
     msgs = _collect_async_gen(
-        plugin._codegraph_init_or_uninit(event, str(tmp_path / "nope"), init=True)
+        _mgr(plugin).init(event, str(tmp_path / "nope"))
     )
     assert any("不存在" in m for m in msgs)
 
@@ -92,9 +107,9 @@ def test_init_rejects_nonexistent(tmp_path):
 def test_uninit_allows_nonexistent(tmp_path):
     plugin = _make_plugin()
     event = _make_event()
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=None):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=None):
         msgs = _collect_async_gen(
-            plugin._codegraph_init_or_uninit(event, str(tmp_path / "nope"), init=False)
+            _mgr(plugin).uninit(event, str(tmp_path / "nope"))
         )
     # 实现里 uninit + codegraph 未安装 → "找不到 codegraph CLI"
     assert any("codegraph" in m and "找不到" in m for m in msgs)
@@ -105,9 +120,9 @@ def test_init_expanduser_tilde(tmp_path, monkeypatch):
     (tmp_path / "proj").mkdir()
     plugin = _make_plugin()
     event = _make_event()
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=None):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=None):
         msgs = _collect_async_gen(
-            plugin._codegraph_init_or_uninit(event, "~/proj", init=True)
+            _mgr(plugin).init(event, "~/proj")
         )
     assert not any("不存在" in m for m in msgs)
 
@@ -116,13 +131,12 @@ def test_init_expanduser_tilde(tmp_path, monkeypatch):
 
 
 def test_init_errors_when_codegraph_not_found(tmp_path):
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
     event = _make_event()
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=None):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=None):
         msgs = _collect_async_gen(
-            plugin._codegraph_init_or_uninit(event, str(p), init=True)
+            _mgr(plugin).init(event, str(p))
         )
     assert any("找不到 codegraph CLI" in m for m in msgs)
 
@@ -131,8 +145,7 @@ def test_init_errors_when_codegraph_not_found(tmp_path):
 
 
 def test_init_windows_uses_bundled_node(tmp_path):
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
     event = _make_event()
     mcp_cfg = {
@@ -146,10 +159,10 @@ def test_init_windows_uses_bundled_node(tmp_path):
     proc.returncode = 0
 
     spawn_mock = AsyncMock(return_value=proc)
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
         with patch("asyncio.create_subprocess_exec", new=spawn_mock):
             _collect_async_gen(
-                plugin._codegraph_init_or_uninit(event, str(p), init=True)
+                _mgr(plugin).init(event, str(p))
             )
 
     spawn_args = spawn_mock.call_args.args
@@ -164,8 +177,7 @@ def test_init_windows_uses_bundled_node(tmp_path):
 
 
 def test_uninit_passes_force_flag(tmp_path):
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
     event = _make_event()
     mcp_cfg = {
@@ -178,10 +190,10 @@ def test_uninit_passes_force_flag(tmp_path):
     proc.returncode = 0
 
     spawn_mock = AsyncMock(return_value=proc)
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
         with patch("asyncio.create_subprocess_exec", new=spawn_mock):
             _collect_async_gen(
-                plugin._codegraph_init_or_uninit(event, str(p), init=False)
+                _mgr(plugin).uninit(event, str(p))
             )
 
     cmd_list = list(spawn_mock.call_args.args)
@@ -192,8 +204,7 @@ def test_uninit_passes_force_flag(tmp_path):
 
 
 def test_init_timeout_kills_process(tmp_path):
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
     event = _make_event()
     mcp_cfg = {"type": "stdio", "command": "codegraph", "args": []}
@@ -208,11 +219,11 @@ def test_init_timeout_kills_process(tmp_path):
     proc.wait = AsyncMock()
 
     spawn_mock = AsyncMock(return_value=proc)
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
         with patch("asyncio.create_subprocess_exec", new=spawn_mock):
             with patch("asyncio.wait_for", side_effect=asyncio.TimeoutError):
                 msgs = _collect_async_gen(
-                    plugin._codegraph_init_or_uninit(event, str(p), init=True)
+                    _mgr(plugin).init(event, str(p))
                 )
 
     proc.kill.assert_called_once()
@@ -222,9 +233,13 @@ def test_init_timeout_kills_process(tmp_path):
 # ── 错误信息识别 ──────────────────────────────────
 
 
-def test_init_handles_already_initialized_auto_retries(tmp_path):
-    p = tmp_path / "proj"
-    p.mkdir()
+def test_init_falls_back_to_sync_when_cli_reports_already_initialized(tmp_path):
+    """init 报 already initialized(非零退出)→ 改跑 sync,不再用 --force。
+
+    WHY: codegraph 1.6 的 `init --force` 不会重建索引(--force 只解除
+    home/根目录保护),只有 sync 才是增量入口。
+    """
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
     event = _make_event()
     mcp_cfg = {"type": "stdio", "command": "codegraph", "args": []}
@@ -238,21 +253,84 @@ def test_init_handles_already_initialized_auto_retries(tmp_path):
     proc_ok.returncode = 0
 
     spawn_mock = AsyncMock(side_effect=[proc_fail, proc_ok])
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
         with patch("asyncio.create_subprocess_exec", new=spawn_mock):
             msgs = _collect_async_gen(
-                plugin._codegraph_init_or_uninit(event, str(p), init=True)
+                _mgr(plugin).init(event, str(p))
             )
 
     assert spawn_mock.call_count == 2
     cmd_list2 = list(spawn_mock.call_args_list[1].args)
-    assert "--force" in cmd_list2
-    assert any("重新初始化完成" in m for m in msgs)
+    assert "sync" in cmd_list2
+    assert "--force" not in cmd_list2
+    assert any("索引已更新" in m for m in msgs)
+
+
+# ── 已有索引 → sync 增量更新 ─────────────────────
+
+
+def _make_indexed_proj(tmp_path):
+    """建一个"已建索引"的项目目录(.codegraph/codegraph.db 存在)。"""
+    p = _make_proj(tmp_path)
+    (p / ".codegraph").mkdir()
+    (p / ".codegraph" / "codegraph.db").write_bytes(b"")
+    return p
+
+
+def test_init_uses_sync_when_index_exists(tmp_path):
+    """目录已有索引 → 跑 sync 增量更新,不跑 init。"""
+    p = _make_indexed_proj(tmp_path)
+    plugin = _make_plugin()
+    event = _make_event()
+    mcp_cfg = {"type": "stdio", "command": "codegraph", "args": []}
+    proc = MagicMock()
+    proc.communicate = AsyncMock(return_value=(b"", b""))
+    proc.returncode = 0
+
+    spawn_mock = AsyncMock(return_value=proc)
+    with patch(
+        f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg
+    ):
+        with patch("asyncio.create_subprocess_exec", new=spawn_mock):
+            msgs = _collect_async_gen(_mgr(plugin).init(event, str(p)))
+
+    cmd_list = list(spawn_mock.call_args.args)
+    assert "sync" in cmd_list
+    assert "init" not in cmd_list
+    assert "--force" not in cmd_list
+    assert any("增量更新" in m for m in msgs)
+    assert any("索引已更新" in m for m in msgs)
+
+
+def test_init_ignores_codegraph_dir_without_db(tmp_path):
+    """只有 .codegraph/ 目录、没有 codegraph.db → 仍按 init 建库。
+
+    判据与 codegraph CLI 内部 isInitialized() 一致(必须有 db)。
+    """
+    p = _make_proj(tmp_path)
+    (p / ".codegraph").mkdir()
+    plugin = _make_plugin()
+    event = _make_event()
+    mcp_cfg = {"type": "stdio", "command": "codegraph", "args": []}
+    proc = MagicMock()
+    proc.communicate = AsyncMock(return_value=(b"", b""))
+    proc.returncode = 0
+
+    spawn_mock = AsyncMock(return_value=proc)
+    with patch(
+        f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg
+    ):
+        with patch("asyncio.create_subprocess_exec", new=spawn_mock):
+            msgs = _collect_async_gen(_mgr(plugin).init(event, str(p)))
+
+    cmd_list = list(spawn_mock.call_args.args)
+    assert "init" in cmd_list
+    assert "sync" not in cmd_list
+    assert any("初始化完成" in m for m in msgs)
 
 
 def test_uninit_handles_not_initialized(tmp_path):
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
     event = _make_event()
     mcp_cfg = {"type": "stdio", "command": "codegraph", "args": []}
@@ -261,10 +339,10 @@ def test_uninit_handles_not_initialized(tmp_path):
     proc.communicate = AsyncMock(return_value=(b"", b"not initialized"))
     proc.returncode = 1
 
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
         with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)):
             msgs = _collect_async_gen(
-                plugin._codegraph_init_or_uninit(event, str(p), init=False)
+                _mgr(plugin).uninit(event, str(p))
             )
 
     assert any("未初始化" in m for m in msgs)
@@ -274,8 +352,7 @@ def test_uninit_handles_not_initialized(tmp_path):
 
 
 def test_init_concurrent_same_dir_serialized(tmp_path):
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
     event = _make_event()
     mcp_cfg = {"type": "stdio", "command": "codegraph", "args": []}
@@ -303,18 +380,18 @@ def test_init_concurrent_same_dir_serialized(tmp_path):
 
     async def run_both():
         t1 = asyncio.create_task(
-            drain(plugin._codegraph_init_or_uninit(event, str(p), init=True))
+            drain(_mgr(plugin).init(event, str(p)))
         )
         await asyncio.sleep(0.02)
         t2 = asyncio.create_task(
-            drain(plugin._codegraph_init_or_uninit(event, str(p), init=True))
+            drain(_mgr(plugin).init(event, str(p)))
         )
         await first_started.wait()
         second_can_proceed.set()
         return await asyncio.gather(t1, t2)
 
     spawn_mock = AsyncMock(return_value=proc)
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
         with patch("asyncio.create_subprocess_exec", new=spawn_mock):
             r1, r2 = asyncio.run(run_both())
 
@@ -329,6 +406,7 @@ def test_init_concurrent_same_dir_serialized(tmp_path):
 def test_codegraph_command_group_is_class_method():
     """验证 /codegraph 命令组是 SPCodeToolkit 的类方法(参考项目模式)。"""
     from astrbot_plugin_spcode_toolkit.main import SPCodeToolkit
+
     from astrbot.core.star.register.star_handler import RegisteringCommandable
 
     # 命令组装饰器把方法替换为 RegisteringCommandable 实例(framework 通过它调度)
@@ -354,10 +432,11 @@ def test_codegraph_subcommands_dispatch_via_instance():
 
 
 def test_codegraph_init_method_dispatches_to_inner(tmp_path):
-    """codegraph_init 类方法 → 调用 self._codegraph_init_or_uninit。"""
-    p = tmp_path / "proj"
-    p.mkdir()
+    """codegraph_init 类方法 → 委托给 self.codegraph.init(CodegraphManager)。"""
+    p = _make_proj(tmp_path)
     plugin = _make_plugin()
+    # __new__ 造出来的实例没有 __init__ 里挂的 manager,类属性是命令组本身
+    plugin.codegraph = _mgr(plugin)
     event = _make_event()
     mcp_cfg = {"type": "stdio", "command": "codegraph", "args": []}
     proc = MagicMock()
@@ -365,7 +444,7 @@ def test_codegraph_init_method_dispatches_to_inner(tmp_path):
     proc.returncode = 0
 
     spawn_mock = AsyncMock(return_value=proc)
-    with patch(f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
+    with patch(f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg):
         with patch("asyncio.create_subprocess_exec", new=spawn_mock):
             msgs = []
 
@@ -379,10 +458,11 @@ def test_codegraph_init_method_dispatches_to_inner(tmp_path):
 
 
 def test_codegraph_set_method_dispatches_to_inner(tmp_path):
-    """codegraph_set 类方法 → 调用 self._codegraph_set_project。"""
+    """codegraph_set 类方法 → 委托给 self.codegraph.set_project。"""
     p = tmp_path / "newproj"
     p.mkdir()
     plugin = _make_plugin()
+    plugin.codegraph = _mgr(plugin)
     event = _make_event()
     mgr = plugin.context.get_llm_tool_manager.return_value
     mgr.mcp_server_runtime = {}  # MCP 未运行
@@ -408,8 +488,7 @@ def test_codegraph_set_method_dispatches_to_inner(tmp_path):
 
 def test_init_passes_install_dir_to_detect(tmp_path):
     """plugin 配了 install_dir → init 命令把这个 install_dir 传给 detect。"""
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin(install_dir="D:/custom/codegraph")
     event = _make_event()
     mcp_cfg = {
@@ -422,11 +501,11 @@ def test_init_passes_install_dir_to_detect(tmp_path):
     proc.returncode = 0
 
     with patch(
-        f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg
+        f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg
     ) as mock_detect:
         with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)):
             _collect_async_gen(
-                plugin._codegraph_init_or_uninit(event, str(p), init=True)
+                _mgr(plugin).init(event, str(p))
             )
 
     # 验证 detect 收到了 install_dir
@@ -435,8 +514,7 @@ def test_init_passes_install_dir_to_detect(tmp_path):
 
 def test_init_falls_back_to_auto_detect_when_install_dir_empty(tmp_path):
     """install_dir 未配置 → detect 收到 None(走 auto-detect)。"""
-    p = tmp_path / "proj"
-    p.mkdir()
+    p = _make_proj(tmp_path)
     plugin = _make_plugin(install_dir="")
     event = _make_event()
     mcp_cfg = {"type": "stdio", "command": "/usr/bin/codegraph", "args": []}
@@ -445,11 +523,11 @@ def test_init_falls_back_to_auto_detect_when_install_dir_empty(tmp_path):
     proc.returncode = 0
 
     with patch(
-        f"{_MAIN_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg
+        f"{_MANAGER_MODULE_PATH}.detect_codegraph_launcher", return_value=mcp_cfg
     ) as mock_detect:
         with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)):
             _collect_async_gen(
-                plugin._codegraph_init_or_uninit(event, str(p), init=True)
+                _mgr(plugin).init(event, str(p))
             )
 
     # 验证 detect 收到 None (走 auto-detect 分支)
@@ -464,7 +542,7 @@ def test_set_rejects_nonexistent_dir(tmp_path):
     plugin = _make_plugin()
     event = _make_event()
     msgs = _collect_async_gen(
-        plugin._codegraph_set_project(event, str(tmp_path / "nope"))
+        _mgr(plugin).set_project(event, str(tmp_path / "nope"))
     )
     assert any("不存在" in m for m in msgs)
 
@@ -473,7 +551,7 @@ def test_set_rejects_dotdot():
     """set 拒绝 .. 路径。"""
     plugin = _make_plugin()
     event = _make_event()
-    msgs = _collect_async_gen(plugin._codegraph_set_project(event, "../etc"))
+    msgs = _collect_async_gen(_mgr(plugin).set_project(event, "../etc"))
     assert any(".." in m for m in msgs)
 
 
@@ -488,7 +566,7 @@ def test_set_updates_config_when_mcp_not_running(tmp_path):
     mgr.disable_mcp_server = AsyncMock()
     mgr.enable_mcp_server = AsyncMock()
 
-    msgs = _collect_async_gen(plugin._codegraph_set_project(event, str(p)))
+    msgs = _collect_async_gen(_mgr(plugin).set_project(event, str(p)))
 
     # 验证 _config 已更新(Windows 上 Path.resolve() 会返回反斜杠)
     assert str(p) in plugin._config["codegraph_project"] or plugin._config[
@@ -512,17 +590,16 @@ def test_set_restarts_mcp_when_running(tmp_path):
     mgr.disable_mcp_server = AsyncMock()
     mgr.enable_mcp_server = AsyncMock()
 
-    with patch(f"{_MAIN_MODULE_PATH}.ensure_stdio_allowlist"):
-        with patch.object(
-            plugin,
-            "_build_mcp_cfg",
+    with patch(f"{_MANAGER_MODULE_PATH}.ensure_stdio_command", return_value=True):
+        with patch(
+            f"{_MANAGER_MODULE_PATH}.build_mcp_cfg",
             return_value={
                 "type": "stdio",
                 "command": "node.exe",
                 "args": ["entry.js", "serve", "--mcp", "--path", str(p)],
             },
         ):
-            msgs = _collect_async_gen(plugin._codegraph_set_project(event, str(p)))
+            msgs = _collect_async_gen(_mgr(plugin).set_project(event, str(p)))
 
     # 验证 disable + enable 都被调
     mgr.disable_mcp_server.assert_awaited_once()

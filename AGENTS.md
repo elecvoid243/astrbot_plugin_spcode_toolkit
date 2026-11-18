@@ -1,6 +1,6 @@
 # AGENTS.md - spcode 工具箱
 
-> **当前版本: v2.35.0** · Author: elecvoid243 · 最后更新: 2026-11-11
+> **当前版本: v2.35.1** · Author: elecvoid243 · 最后更新: 2026-11-18
 
 本文件供在本仓库工作的编程代理（coding agent / LLM agent）使用，描述项目结构、构建/测试命令与代码规范。修改任何代码前请先通读本文件。
 
@@ -500,7 +500,19 @@ AstrBot 主仓库（`all` 分支）已内置 `astrbot_file_remove` 工具（`loc
 10. **路径安全**：任何涉及用户输入路径的代码，先调用 `_path_safety` 校验，**不要**自己实现路径判断
 11. **Web API 参数安全**：`?worktree=` 等用户控制的路径参数，必须经过 `_validate_worktree_param`（位于 `tools/_helpers.py`）的 6 步防御链：**关键不变量 - git-common-dir 不匹配 = 直接拒绝**
 12. **配置拍平**：`_conf_schema.json` 是分组结构，`main.py._flatten_config()` 会把嵌套分组拍平为顶层键（如 `codegraph.codegraph_enabled` -> `codegraph_enabled`）。新增配置项时保持此约定
-13. **版本号统一**：当前版本统一为 **v2.35.0**。发布时同步更新 `metadata.yaml` 的 `version` 字段、`main.py` 的 `@register` 版本、README 与本文档的当前版本，并在 `CHANGELOG.md` 补一条对应版本的记录（Dashboard 插件页的「更新日志」直接读该文件）
+13. **版本号统一**：当前版本统一为 **v2.35.1**。发布时同步更新 `metadata.yaml` 的 `version` 字段、`main.py` 的 `@register` 版本、README 与本文档的当前版本，并在 `CHANGELOG.md` 补一条对应版本的记录（Dashboard 插件页的「更新日志」直接读该文件）
+
+## codegraph init 语义 (2026-11-18, v2.35.1)
+
+`/codegraph init` 与 `POST /spcode/codegraph-init` 共用 `CodegraphManager._init_or_uninit`，
+**不是**“总是重建索引”：
+
+- 目录内存在 `.codegraph/codegraph.db` → 执行 `codegraph sync`（增量，仅同步变更文件）。
+- 不存在 → 执行 `codegraph init`（建库 + 首次全量索引）。
+- 判据 `has_codegraph_index()`（`tools/codegraph/manager.py`）与 codegraph CLI 内部 `isInitialized()` 一致：光有 `.codegraph/` 目录不算。
+- **为什么不能靠 `init` 更新**：codegraph 1.6 的 `init` 在已初始化目录上打印 `Already initialized` 并**以退出码 0 返回**，既不重建也不增量；`init --force` 只解除 home / 文件系统根保护，同样不重建。全量重建只有 `codegraph index`（插件未暴露）。
+- 因此 `returncode == 0` 不能单独当作“索引已更新”的证据。成功文案由 `_INIT_DONE_PREFIX` / `_SYNC_DONE_PREFIX` 两个常量产生，`init_silent` 用它们反推 `mode` 并透传到 webapi 的 `data.mode`（`"init"` / `"sync"` / `null`）。
+- 旧行为（`init` 报“已初始化” → `--force` 重试）已删除，改为 `sync` 兜底（覆盖预检与子进程之间的竞态、或 CLI 版本差异）。
 
 ## Project 加载 — 静默变体 (2026-07-28)
 
@@ -749,4 +761,4 @@ pytest tests/ --cov=tools                    # 覆盖率
 
 ---
 
-> Author: elecvoid243 · 本文档同步至 v2.35.0 (2026-11-11)
+> Author: elecvoid243 · 本文档同步至 v2.35.1 (2026-11-18)

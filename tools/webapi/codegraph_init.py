@@ -3,8 +3,11 @@
 Author: elecvoid243 @ 2026-09-08
 
 仿照 ``codegraph_set.py`` 的静默模式。body: ``umo``(必传)+ ``directory``(必传)。
-``codegraph init`` 对大项目可能耗时数分钟(后端 300s 超时 + --force 重试
+``codegraph init|sync`` 对大项目可能耗时数分钟(后端 300s 超时 + sync 兜底
 180s),前端通过 ``GET /spcode/operation-progress`` 轮询进度。
+
+2026-11-18: 目录已有索引时改跑 ``codegraph sync``(增量),``init`` 对已初始化
+目录是空操作;响应 ``data.mode`` 区分 ``"init"`` / ``"sync"``。
 """
 
 from __future__ import annotations
@@ -84,6 +87,7 @@ async def handle(
             reason=ReasonCode.INTERNAL_ERROR,
             elapsed_ms=_elapsed(t0),
             initialized=False,
+            mode=None,
             umo=umo,
             substep_messages=[str(exc)],
         )
@@ -99,6 +103,7 @@ async def handle(
             reason=envelope_reason,
             elapsed_ms=_elapsed(t0),
             initialized=False,
+            mode=None,
             umo=umo,
             directory=result.get("directory", ""),
             substep_messages=result.get("substep_messages", []),
@@ -112,6 +117,7 @@ async def handle(
         success=True,
         elapsed_ms=_elapsed(t0),
         initialized=True,
+        mode=result.get("mode"),
         directory=result.get("directory", ""),
         umo=umo,
         substep_messages=result.get("substep_messages", []),

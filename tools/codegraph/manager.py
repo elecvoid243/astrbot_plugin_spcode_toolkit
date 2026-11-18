@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
@@ -30,6 +31,71 @@ from ..operation_progress import ProgressList
 from ..operation_progress import finish as _progress_finish
 from . import state as _state
 from .bootstrap import build_mcp_cfg
+
+# 成功消息前缀。init_silent 用它们反推本次走的是哪条子命令(mode),
+# 与下面 yield 的文案是同一份常量,避免两处字面量漂移。
+_INIT_DONE_PREFIX = "✅ codegraph 初始化完成"
+_SYNC_DONE_PREFIX = "✅ codegraph 索引已更新"
+
+
+class _CliTimeout(Exception):
+    """codegraph CLI 调用超时(进程已 kill)。"""
+
+
+def has_codegraph_index(project_dir: Path) -> bool:
+    """目录下是否已有可用的 codegraph 索引。
+
+    WHY: codegraph 1.6 的 `init` 在已初始化目录上只打印 "Already initialized"
+    并以退出码 0 返回 —— 既不建库也不增量更新(实测 DB 的 size/mtime 不变),
+    `init --force` 同样如此(`--force` 只解除 home / 文件系统根的保护)。
+    真正的增量入口是 `sync`,全量重建是 `index`。判据与 CLI 内部
+    `isInitialized()` 一致:必须有 `.codegraph/codegraph.db`,光有目录不算。
+    """
+    return (project_dir / ".codegraph" / "codegraph.db").is_file()
+
+
+def _detect_mode(messages: list[str]) -> str | None:
+    """从 init 的 yield 文案反推本次执行的子命令。
+
+    返回 ``"sync"``(目录已有索引,走了增量更新)/ ``"init"``(新建索引)/
+    ``None``(失败)。前缀常量与 :meth:`_init_or_uninit` 共用,改文案只需改常量。
+    """
+    if any(m.startswith(_SYNC_DONE_PREFIX) for m in messages):
+        return "sync"
+    if any(m.startswith(_INIT_DONE_PREFIX) for m in messages):
+        return "init"
+    return None
+
+
+async def _run_codegraph_cli(
+    launcher: dict, args: list[str], timeout: int
+) -> tuple[int, str]:
+    """执行一次 codegraph CLI,返回 (退出码, 输出文本)。
+
+    Raises:
+        FileNotFoundError: 启动器不可执行。
+        _CliTimeout: 超过 ``timeout`` 秒(进程已 kill)。
+    """
+    proc = await asyncio.create_subprocess_exec(
+        launcher["command"],
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        # pythonw.exe 启动下抑制 cmd 黑窗;非 Windows 上为 {}
+        **_NO_WINDOW_KWARGS,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            pass
+        raise _CliTimeout from None
+    # stderr 优先:codegraph 的错误分类关键词只出现在 stderr
+    text = (stderr or stdout or b"").decode("utf-8", errors="replace").strip()
+    return proc.returncode, text
 
 
 class CodegraphManager:
@@ -210,8 +276,15 @@ class CodegraphManager:
           - 其他消息出现 ❌ → ``codegraph_error``
           - 无 ❌ → 成功
 
+        mode 判定(见 :func:`_detect_mode`):
+          - 目录已有索引 → ``sync``(增量更新,不重建)
+          - 目录无索引 → ``init``(新建索引)
+          - 失败 → ``None``
+
         Returns:
-            ``{ok, directory, substep_messages, reason, initialized}``
+            ``{ok, directory, substep_messages, reason, initialized, mode}``
+            ``initialized`` 表示"索引已就绪",增量更新同样为 True;
+            新建还是更新看 ``mode``。
         """
         umo = event.unified_msg_origin
         messages = ProgressList(umo)
@@ -236,6 +309,7 @@ class CodegraphManager:
             "substep_messages": list(messages),
             "reason": reason,
             "initialized": any(m.startswith("✅") for m in messages),
+            "mode": _detect_mode(messages),
         }
 
     async def _init_or_uninit(
@@ -251,7 +325,8 @@ class CodegraphManager:
         1. 路径校验(init 要求目录下有代码文件,uninit 不要求)
         2. 找 codegraph CLI 启动器
         3. per-dir lock(防并发 init/uninit 写坏 .codegraph/)
-        4. 异步执行 codegraph {init|uninit} 命令
+        4. 异步执行 codegraph {init|sync|uninit} 命令
+           —— init 且目录已有索引时改跑 sync(增量更新),见 has_codegraph_index
         5. 退出码处理 + 错误消息分类
         """
         # 1. 路径校验
@@ -290,47 +365,48 @@ class CodegraphManager:
             )
             return
         async with lock:
-            # 4. 立即回应
-            action = "初始化" if init else "反初始化"
-            yield event.plain_result(
-                f"⏳ 正在 {action} codegraph 项目 {target_str}...\n"
-                f"   (大型项目可能耗时数分钟,期间请勿重复执行)"
-            )
+            # 4. 选子命令并立即回应
+            #    WHY: 已有索引时 `init` 是空操作(见 has_codegraph_index),
+            #    要"更新"就必须走 sync;只有建库才用 init。
+            existing_index = init and has_codegraph_index(target)
+            sub = "sync" if existing_index else ("init" if init else "uninit")
+            if existing_index:
+                yield event.plain_result(
+                    f"⏳ 正在 增量更新 codegraph 索引 {target_str}...\n"
+                    f"   (仅同步变更文件;需全量重建请执行 codegraph index)"
+                )
+            else:
+                action = "初始化" if init else "反初始化"
+                yield event.plain_result(
+                    f"⏳ 正在 {action} codegraph 项目 {target_str}...\n"
+                    f"   (大型项目可能耗时数分钟,期间请勿重复执行)"
+                )
 
             # 5. 异步执行
-            sub = "init" if init else "uninit"
             cmd_args = cli_launcher["args"] + [sub, target_str]
             if not init:
                 cmd_args.append("--force")
 
             try:
-                proc = await asyncio.create_subprocess_exec(
-                    cli_launcher["command"],
-                    *cmd_args,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                    # pythonw.exe 启动下抑制 cmd 黑窗;非 Windows 上为 {}
-                    **_NO_WINDOW_KWARGS,
+                returncode, err = await _run_codegraph_cli(
+                    cli_launcher, cmd_args, 300
                 )
             except FileNotFoundError as e:
                 yield event.plain_result(f"❌ 启动 codegraph 失败: {e}")
                 return
-
-            try:
-                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=300)
-            except asyncio.TimeoutError:
-                proc.kill()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    pass
+            except _CliTimeout:
                 yield event.plain_result(f"❌ codegraph {sub} 超时(300s),已终止")
                 return
 
-            if proc.returncode == 0:
-                if init:
+            if returncode == 0:
+                if existing_index:
                     yield event.plain_result(
-                        f"✅ codegraph 初始化完成: {target_str}\n"
+                        f"{_SYNC_DONE_PREFIX}(增量): {target_str}\n"
+                        f"   下一步:在对话中调用 codegraph_explore 使用索引"
+                    )
+                elif init:
+                    yield event.plain_result(
+                        f"{_INIT_DONE_PREFIX}: {target_str}\n"
                         f"   下一步:在对话中调用 codegraph_explore 使用索引"
                         f"(codegraph >= 1.5 默认仅暴露该工具)"
                     )
@@ -339,62 +415,49 @@ class CodegraphManager:
                         f"✅ codegraph 反初始化完成: {target_str}\n"
                         f"   (.codegraph/ 目录已删除)"
                     )
-            else:
-                err = (
-                    (stderr or stdout or b"").decode("utf-8", errors="replace").strip()
+                return
+
+            err_lower = err.lower()
+            if init and not existing_index and (
+                "already initialized" in err_lower or "exists" in err_lower
+            ):
+                # WHY 兜底到 sync 而非 --force: 预检与子进程之间可能有竞态
+                # (别的进程刚建完索引),或 CLI 版本不同把"已初始化"当错误;
+                # 无论哪种,`--force` 都不会重建索引,而 sync 才是增量入口。
+                yield event.plain_result(
+                    "⚠️ 目标目录已有 codegraph 索引,改用 sync 增量更新..."
                 )
-                err_lower = err.lower()
-                if init and ("not found" in err_lower or "no such file" in err_lower):
-                    yield event.plain_result(
-                        f"❌ 目录不存在: {target_str}\n   请先创建或检查路径"
+                try:
+                    rc2, err2 = await _run_codegraph_cli(
+                        cli_launcher,
+                        cli_launcher["args"] + ["sync", target_str],
+                        180,
                     )
-                elif init and (
-                    "already initialized" in err_lower or "exists" in err_lower
-                ):
-                    # 自动用 --force 重试一次
+                except FileNotFoundError as e:
+                    yield event.plain_result(f"❌ 启动 codegraph sync 失败: {e}")
+                    return
+                except _CliTimeout:
+                    yield event.plain_result("❌ codegraph sync 超时(180s),已终止")
+                    return
+                if rc2 == 0:
                     yield event.plain_result(
-                        "⚠️ 目标目录已初始化 codegraph,自动用 --force 重试..."
-                    )
-                    retry_args = cli_launcher["args"] + [
-                        sub,
-                        target_str,
-                        "--force",
-                    ]
-                    proc2 = await asyncio.create_subprocess_exec(
-                        cli_launcher["command"],
-                        *retry_args,
-                        stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.PIPE,
-                        # pythonw.exe 启动下抑制 cmd 黑窗;非 Windows 上为 {}
-                        **_NO_WINDOW_KWARGS,
-                    )
-                    try:
-                        stdout2, stderr2 = await asyncio.wait_for(
-                            proc2.communicate(), timeout=180
-                        )
-                        if proc2.returncode == 0:
-                            yield event.plain_result(
-                                f"✅ codegraph 重新初始化完成: {target_str}"
-                            )
-                        else:
-                            err2 = (
-                                (stderr2 or stdout2 or b"")
-                                .decode("utf-8", errors="replace")
-                                .strip()
-                            )
-                            yield event.plain_result(
-                                f"❌ --force 重试也失败:\n{err2[:1500]}"
-                            )
-                    except asyncio.TimeoutError:
-                        proc2.kill()
-                        yield event.plain_result("❌ --force 重试超时")
-                elif (not init) and (
-                    "not initialized" in err_lower or "no .codegraph" in err_lower
-                ):
-                    yield event.plain_result(
-                        "ℹ️ 目标目录未初始化 codegraph(没有 .codegraph/),无需 uninit"
+                        f"{_SYNC_DONE_PREFIX}(增量, sync 兜底): {target_str}"
                     )
                 else:
                     yield event.plain_result(
-                        f"❌ codegraph {sub} 失败(退出码 {proc.returncode}):\n{err[:1500]}"
+                        f"❌ codegraph sync 失败(退出码 {rc2}):\n{err2[:1500]}"
                     )
+            elif init and ("not found" in err_lower or "no such file" in err_lower):
+                yield event.plain_result(
+                    f"❌ 目录不存在: {target_str}\n   请先创建或检查路径"
+                )
+            elif (not init) and (
+                "not initialized" in err_lower or "no .codegraph" in err_lower
+            ):
+                yield event.plain_result(
+                    "ℹ️ 目标目录未初始化 codegraph(没有 .codegraph/),无需 uninit"
+                )
+            else:
+                yield event.plain_result(
+                    f"❌ codegraph {sub} 失败(退出码 {returncode}):\n{err[:1500]}"
+                )

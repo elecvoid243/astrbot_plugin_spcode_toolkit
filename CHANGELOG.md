@@ -4,6 +4,15 @@ spcode 工具箱的版本变更记录。格式参考 [Keep a Changelog](https://
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。本文件由 AstrBot Dashboard 插件页的
 「更新日志」按钮直接读取并渲染。
 
+## [v2.35.1] - 2026-11-18
+
+### 修复
+
+- `/codegraph init` 与 `POST /spcode/codegraph-init` 不再对已建索引的目录空转：目录内存在 `.codegraph/codegraph.db` 时改跑 `codegraph sync`（增量更新），只有无索引时才执行 `codegraph init`。此前 `init` 在已初始化目录上只打印 `Already initialized` 并以退出码 0 返回，插件据此回报“初始化完成”，索引实际一个字节没变。
+- 移除 `init` 报“已初始化”时的 `--force` 重试：`codegraph init --force` 只解除 home / 文件系统根目录保护，不会重建索引；改为 `sync` 兜底。
+- `POST /spcode/codegraph-init` 响应新增 `data.mode`（`"init"` / `"sync"` / `null`），供前端区分“新建索引”与“增量更新”；`initialized` 语义不变（索引已就绪）。
+- `tests/test_codegraph_cmd.py` 迁移到 `CodegraphManager`（PR-6 后遗留的 `_codegraph_init_or_uninit` / `_codegraph_set_project` 引用已失效，该文件此前 21 个用例报 AttributeError），并补齐 `sync` 分支与 `sync` 兜底用例。
+
 ## [v2.35.0] - 2026-11-11
 
 ### 变更
