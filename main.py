@@ -21,7 +21,7 @@ import os
 
 from astrbot.api import logger, star
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.provider import ProviderRequest
+from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import (  # noqa: F401  (re-export for test compat: tests/test_todo_list.py uses main_mod.StarTools)
     StarTools,
     register,
@@ -77,6 +77,11 @@ from .tools.operation_progress import begin as _progress_begin
 from .tools.operation_progress import finish as _progress_finish
 from .tools.project import ProjectManager
 from .tools.project import state as _project_state
+from .tools.project.assistant_comments import (
+    GUIDANCE as ASSISTANT_COMMENTS_GUIDANCE,
+    GUIDANCE_MARKER as ASSISTANT_COMMENTS_MARKER,
+    collect_assistant_comments,
+)
 from .tools.project.inject import inject_project_path
 from .tools.security import check_is_admin
 from .tools.vivado import VivadoSubsystem, check_vivado_available
@@ -130,7 +135,7 @@ _CORE_PROVIDES_FILE_REMOVE = False
     "astrbot_plugin_spcode_toolkit",
     "elecvoid243",
     ("spcode 开发工具箱 — 提供实用开发工具, 部分实现基于Irmia DevKit插件。"),
-    "v2.35.1",
+    "v2.36.0",
 )
 class SPCodeToolkit(star.Star):
     def __init__(self, context: star.Context, config: dict = None) -> None:
@@ -824,6 +829,13 @@ class SPCodeToolkit(star.Star):
                 worktree_path = candidate
         roots = [r for r in (project_dir, worktree_path) if r]
         fs_access.set_dynamic_roots(umo, roots or None)
+        if callable(getattr(event, "stage_assistant_file_comments", None)):
+            comment_root = worktree_path or project_dir
+            event.set_extra("_spcode_assistant_comment_root", comment_root)
+            if comment_root:
+                inject_guidance(
+                    req, ASSISTANT_COMMENTS_GUIDANCE, ASSISTANT_COMMENTS_MARKER
+                )
         if not (
             self._config.get("agentsmd_enabled", True)
             and self._config.get("codegraph_enabled", True)
@@ -846,6 +858,33 @@ class SPCodeToolkit(star.Star):
         logger.debug(
             f"[worktree-activation] 已向会话 {umo} 注入激活 worktree: {worktree_path}"
         )
+
+    @filter.on_llm_response()
+    async def _collect_assistant_file_comments(
+        self, event: AstrMessageEvent, response: LLMResponse | None
+    ) -> None:
+        """Attach verified source locations to the completed WebChat reply.
+
+        Args:
+            event: Current platform event with its request-time worktree.
+            response: Final model response, if the run produced one.
+        """
+        root = event.get_extra("_spcode_assistant_comment_root")
+        stage_comments = getattr(event, "stage_assistant_file_comments", None)
+        if (
+            not root
+            or not callable(stage_comments)
+            or response is None
+            or response.role != "assistant"
+        ):
+            return
+        if "::code-comment{" not in response.completion_text:
+            return
+        comments = await asyncio.to_thread(
+            collect_assistant_comments, response.completion_text, root
+        )
+        if comments:
+            stage_comments(comments)
 
     @filter.on_llm_request()
     async def _file_remove_inject_guidance(

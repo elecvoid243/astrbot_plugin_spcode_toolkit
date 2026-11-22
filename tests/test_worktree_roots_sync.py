@@ -128,3 +128,33 @@ async def test_roots_sync_survives_disabled_guidance_flags(tmp_path, monkeypatch
         plugin.wt_root.resolve(),
     )
     assert req.extra_user_content_parts == []
+
+
+@pytest.mark.asyncio
+async def test_assistant_comments_use_the_request_worktree(tmp_path, monkeypatch):
+    from astrbot_plugin_spcode_toolkit.main import SPCodeToolkit
+
+    plugin = _make_plugin(tmp_path, str(tmp_path / "repo"), flags_enabled=False)
+    _patch_activation(monkeypatch, active=True, plugin=plugin)
+    file = plugin.wt_root / "app.py"
+    file.write_text("source\n", encoding="utf-8")
+    extras = {}
+    batches = []
+    event = SimpleNamespace(
+        unified_msg_origin=UMO,
+        set_extra=extras.__setitem__,
+        get_extra=extras.get,
+        stage_assistant_file_comments=batches.append,
+    )
+    request = SimpleNamespace(system_prompt="", extra_user_content_parts=[])
+    await SPCodeToolkit._worktree_activation_inject(plugin, event, request)
+    assert "::code-comment" in request.system_prompt
+
+    _patch_activation(monkeypatch, active=False, plugin=plugin)
+    response = SimpleNamespace(
+        role="assistant",
+        completion_text='::code-comment{title="Finding" body="Body" file="app.py" start=1}',
+    )
+    await SPCodeToolkit._collect_assistant_file_comments(plugin, event, response)
+    assert len(batches) == 1
+    assert batches[0][0]["path"] == str(file.resolve())
