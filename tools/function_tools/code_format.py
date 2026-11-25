@@ -22,25 +22,32 @@ Author: elecvoid243, 2026-06-25; clang-format 迁移 2026-08-14
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from astrbot.api import FunctionTool
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_context import AstrAgentContext
 
+from .._helpers import err_json, run_sync
+from .._path_safety import is_path_safe
 from ._common import record_and_run
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
 class CodeFormatTool(FunctionTool):
     name: str = "code_format"
     description: str = (
-        "Auto-format a single source file in-place. "
-        "Set check=true for dry-run (detect changes without writing the file). "
+        "Auto-format a source file in-place. With directory formatting enabled "
+        "in plugin settings, format supported source files recursively. "
+        "Set check=true for dry-run (detect changes without writing files). "
         "Supported extensions: .py (ruff format); "
         ".c/.cpp/.h/.hpp/.cc/.cxx/.hxx/.hh/.java/.js/.jsx/.mjs/.cjs/.cs "
-        "(clang-format). Other extensions are rejected. "
+        "(clang-format). Directory batches skip unsupported extensions. "
         "IMPORTANT: `filepath` MUST be an absolute path (e.g. "
         "`F:/repo/src/main.py`); relative paths are resolved against the "
         "AstrBot root directory, NOT the agent workspace, and will likely "
@@ -53,7 +60,8 @@ class CodeFormatTool(FunctionTool):
                 "filepath": {
                     "type": "string",
                     "description": (
-                        "ABSOLUTE path of the source file (MUST be absolute, "
+                        "ABSOLUTE path of the source file or, when enabled, "
+                        "a source directory (MUST be absolute, "
                         "e.g. `F:/repo/src/main.py`). Relative paths are "
                         "resolved against the AstrBot root directory, not the "
                         "agent workspace, and will likely fail. "
@@ -64,8 +72,8 @@ class CodeFormatTool(FunctionTool):
                 "check": {
                     "type": "boolean",
                     "description": (
-                        "if true means Dry-run: detect changes WITHOUT writing to the file. "
-                        "Returns changed=true if the file would be modified."
+                        "Dry-run: detect changes WITHOUT writing any files. "
+                        "Returns changed=true if formatting would modify any file."
                     ),
                     "default": False,
                 },
@@ -78,6 +86,7 @@ class CodeFormatTool(FunctionTool):
     default_indent: int = 4
     # clang-format 原生选项集(插件配置键),main.py 从 code_format 配置组注入
     default_options: dict = field(default_factory=dict)
+    directory_enabled: bool = False
 
     async def call(
         self,
@@ -86,15 +95,40 @@ class CodeFormatTool(FunctionTool):
         check: bool = False,
         **kwargs,
     ) -> ToolExecResult:
-        from .. import code_format
         from astrbot.core.tools import fs_access
 
+        from .. import code_format
+
+        try:
+            target = Path(filepath)
+            is_directory = await run_sync(target.is_dir)
+        except (OSError, TypeError, ValueError) as exc:
+            return err_json(f"无法检查路径: {exc}")
+        if is_directory:
+            if not self.directory_enabled:
+                return err_json(
+                    "目录批量格式化未启用，请开启 code_format_directory_enabled"
+                )
+            if not target.is_absolute():
+                return err_json("目录批量格式化需要绝对路径")
+            try:
+                target = await run_sync(target.resolve, strict=True)
+            except (OSError, RuntimeError, ValueError) as exc:
+                return err_json(f"无法解析目录: {exc}")
+            safe, reason = is_path_safe(target)
+            if not safe:
+                return err_json(reason)
+            filepath = str(target)
+
         if not check:
-            # Dry-run (check=true) does not write; only real formats are guarded.
+            # Descendants inherit the directory's write scope. The worker only
+            # formats files whose resolved paths stay under the checked root.
             try:
                 await fs_access.assert_writable(filepath, context)
             except PermissionError as exc:
                 return f"Error: {exc}"
+        if is_directory:
+            logger.info("[code_format] 批量格式化目录 %s (check=%s)", filepath, check)
         # LLM 不再传 formatter/style/indent/options,全部从实例属性读
         return await record_and_run(
             self.name,
@@ -105,5 +139,6 @@ class CodeFormatTool(FunctionTool):
             style=self.default_style,
             indent=self.default_indent,
             options=dict(self.default_options or {}),
+            allow_directory=is_directory,
             err_prefix="code_format",
         )

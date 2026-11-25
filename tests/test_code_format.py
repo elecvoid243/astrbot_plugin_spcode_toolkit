@@ -378,6 +378,70 @@ def test_function_tool_code_format_runs(tmp_path: Path):
     assert "proposal" in payload
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_directory_format_setting_reaches_registered_tool(
+    tmp_path: Path, enabled: bool
+) -> None:
+    import json
+
+    from astrbot_plugin_spcode_toolkit.main import SPCodeToolkit
+
+    context = MagicMock()
+    SPCodeToolkit(
+        context,
+        config={
+            "enabled_tools": ["code_format"],
+            "codegraph_enabled": False,
+            "vivado_enabled": False,
+            "code_format": {"code_format_directory_enabled": enabled},
+        },
+    )
+    (tool,) = context.add_llm_tools.call_args.args
+    source = tmp_path / "sample.py"
+    source.write_text("x=1\n", encoding="utf-8")
+
+    result = json.loads(await tool.call(MagicMock(), filepath=str(tmp_path)))
+
+    assert result["ok"] is enabled
+    if enabled:
+        assert result["changed_files"] == ["sample.py"]
+        assert source.read_text(encoding="utf-8") == "x = 1\n"
+    else:
+        assert "code_format_directory_enabled" in str(result)
+        assert source.read_text(encoding="utf-8") == "x=1\n"
+
+
+@pytest.mark.parametrize("directory_link", [False, True])
+def test_format_directory_skips_link_targets(
+    tmp_path: Path, directory_link: bool
+) -> None:
+    root = tmp_path / "src"
+    root.mkdir()
+    outside = tmp_path / "external"
+    outside.mkdir()
+    source = outside / "sample.py"
+    source.write_text("x=1\n", encoding="utf-8")
+    try:
+        if directory_link and sys.platform == "win32":
+            # A junction exercises reparse-point handling without developer mode.
+            import _winapi
+
+            _winapi.CreateJunction(str(outside), str(root / "linked"))
+        elif directory_link:
+            (root / "linked").symlink_to(outside, target_is_directory=True)
+        else:
+            (root / "linked.py").symlink_to(source)
+    except OSError as exc:
+        pytest.skip(f"Links are unavailable: {exc}")
+
+    result = code_format.format(str(root.resolve()), allow_directory=True)
+
+    assert result["ok"] is True
+    assert result["total_count"] == 0
+    assert source.read_text(encoding="utf-8") == "x=1\n"
+
+
 # ── 14. FunctionTool ALL_TOOL_CLASSES 注册 ─
 
 

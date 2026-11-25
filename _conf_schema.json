@@ -72,6 +72,12 @@
     "hint": "Python 用 ruff format, C/C++/Java/JS/TS/C# 用 clang-format via stdin/stdout(项目内 .clang-format 文件优先)。默认不勾选,需在 enabled_tools 显式启用。",
     "type": "object",
     "items": {
+      "code_format_directory_enabled": {
+        "description": "启用目录批量格式化",
+        "hint": "开启后，code_format 的 filepath 可传入目录绝对路径，递归处理支持的源码文件。check=true 仅预览改动。",
+        "type": "bool",
+        "default": false
+      },
       "default_style": {
         "description": "BasedOnStyle — clang-format 预设风格 (仅 C/C++/Java/JS/TS/C# 生效;项目内 .clang-format 文件优先于此配置)",
         "hint": "clang-format 预设:llvm / google / chromium / microsoft / webkit / gnu。legacy astyle 风格名(allman/kr/linux/stroustrup 等)已从选项移除,但既有配置中的旧值仍被自动映射(其自带的花括号/缩进/Tab 语义不可被下方选项覆盖)。",

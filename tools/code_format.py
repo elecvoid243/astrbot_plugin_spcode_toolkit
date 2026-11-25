@@ -1,4 +1,4 @@
-"""code_format — auto-format a single source file (Python / C·C++ / Java / JS·TS / C#).
+"""code_format — auto-format source files with Ruff or clang-format.
 
 与 code_check 的关系:code_check 是**只读**检查,code_format 是**写**工具
 (可能修改文件)。LLM 在只读(readonly)文件访问模式下不应调用本工具。
@@ -53,16 +53,20 @@ from __future__ import annotations
 import difflib
 import json
 import logging
+import os
 import re
+import stat
 import subprocess
+import time
 from pathlib import Path
 
+from ._code_detect import _SKIP_DIRS
 from ._helpers import (
     _NO_WINDOW_KWARGS,
     _decode_text_bytes,
     proposal_reply,
 )
-
+from ._path_safety import is_path_safe
 from ._tool_runtime import bundled_binary, runtime_tool
 
 logger = logging.getLogger(__name__)
@@ -163,6 +167,11 @@ _MAX_FILE_SIZE = 10 * 1024 * 1024
 # subprocess 超时(秒)。30s 对 10MB 文件已足够,astyle / ruff 都很快。
 _FORMAT_TIMEOUT = 30
 
+# Leave time for the last file's format and optional clang-format config dump
+# before the runtime's 120-second hard timeout.
+_BATCH_START_TIMEOUT = 55
+_BATCH_DETAIL_LIMIT = 50
+
 # diff 摘要最多展示多少行(给 LLM 看,避免上下文爆炸)
 _DIFF_PREVIEW_LINES = 20
 
@@ -179,11 +188,12 @@ def format(
     style: str = "llvm",
     indent: int = 4,
     options: dict | None = None,
+    allow_directory: bool = False,
 ) -> dict:
-    """对单个源文件运行代码格式化。
+    """格式化单个源文件，或在调用方允许时递归格式化目录。
 
     Args:
-        filepath: 源文件绝对路径。
+        filepath: 源文件或目录的绝对路径。
         formatter: auto / ruff / clang-format。
         check: True=dry-run,只检测不写入。
         style: clang-format 预设(llvm/google/chromium/microsoft/webkit/gnu);
@@ -195,8 +205,10 @@ def format(
             column_limit / tab_width / use_tab / break_before_braces /
             pointer_alignment。仅 clang-format 生效,且仅在无 .clang-format
             文件时随内联 style 生效;值非法整体拒绝(ok=False)。
+        allow_directory: 调用方已启用目录模式，目录使用扩展名自动路由。
 
     Returns:
+        目录模式返回文件统计、改动路径和失败详情。单文件结果如下。
         ok=True  → {
             "ok": True, "formatter": "...",
             "formatter_options": {"style": "..", "indent": N,
@@ -214,6 +226,10 @@ def format(
         }
     """
     p = Path(filepath)
+    if allow_directory and p.is_dir():
+        return _format_directory(
+            p, check=check, style=style, indent=indent, options=options
+        )
 
     # ── 1. 文件级前置校验 ──
     if not p.exists():
@@ -295,6 +311,120 @@ def format(
     result["check"] = check
     result.setdefault("formatter_options", formatter_options)
     return result
+
+
+def _directory_sources(root: Path, deadline: float) -> list[Path]:
+    """Find supported regular files without following links or junctions."""
+    pending = [root]
+    sources: list[Path] = []
+    while pending:
+        directory = pending.pop()
+        if time.monotonic() >= deadline:
+            raise TimeoutError("扫描源码目录超时")
+        if directory.resolve(strict=True) != directory:
+            raise ValueError(f"扫描期间目录路径已变化: {directory}")
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("扫描源码目录超时")
+                info = entry.stat(follow_symlinks=False)
+                if (
+                    getattr(info, "st_file_attributes", 0)
+                    & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                ):
+                    continue
+                path = Path(entry.path)
+                if stat.S_ISDIR(info.st_mode):
+                    if (
+                        not entry.name.startswith(".")
+                        and entry.name.lower() not in _SKIP_DIRS
+                        and is_path_safe(path)[0]
+                    ):
+                        pending.append(path)
+                elif stat.S_ISREG(info.st_mode) and _detect_formatter(path):
+                    sources.append(path)
+    return sorted(sources)
+
+
+def _format_directory(
+    root: Path, *, check: bool, style: str, indent: int, options: dict | None
+) -> dict:
+    """Run the single-file formatter for each source and report partial results."""
+    deadline = time.monotonic() + _BATCH_START_TIMEOUT
+    try:
+        if (
+            not root.is_absolute()
+            or root.resolve(strict=True) != root
+            or any(part.lower() == ".git" for part in root.parts)
+        ):
+            return {"ok": False, "error": "目录批量格式化需要安全的绝对目录路径"}
+        safe, reason = is_path_safe(root)
+        if not safe:
+            return {"ok": False, "error": reason}
+        sources = _directory_sources(root, deadline)
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.exception("Unable to scan source directory %s", root)
+        return {"ok": False, "error": f"无法扫描源码目录: {exc}"}
+
+    changed_files: list[str] = []
+    failures: list[dict[str, str]] = []
+    processed = changed_count = failed_count = 0
+    for source in sources:
+        if time.monotonic() >= deadline:
+            break
+        path = source.relative_to(root).as_posix()
+        try:
+            safe, reason = is_path_safe(source)
+            if not safe:
+                raise ValueError(reason)
+            if source.resolve(strict=True) != source:
+                raise ValueError("扫描后文件路径已变化")
+            result = format(
+                str(source), check=check, style=style, indent=indent, options=options
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            logger.exception("Unable to format source file %s", source)
+            result = {"ok": False, "error": str(exc)}
+
+        processed += 1
+        if not result["ok"]:
+            failed_count += 1
+            if len(failures) < _BATCH_DETAIL_LIMIT:
+                details = result.get("evidence") or {}
+                failures.append(
+                    {
+                        "path": path,
+                        "error": str(details.get("stderr") or result["error"])[:500],
+                    }
+                )
+        elif result.get("changed"):
+            changed_count += 1
+            if len(changed_files) < _BATCH_DETAIL_LIMIT:
+                changed_files.append(path)
+
+    remaining = len(sources) - processed
+    unchanged_count = processed - changed_count - failed_count
+    action = "待格式化" if check else "已格式化"
+    proposal = (
+        f"共 {len(sources)} 个源码文件，{action} {changed_count} 个，"
+        f"无需改动 {unchanged_count} 个，失败 {failed_count} 个。"
+    )
+    if remaining:
+        proposal += f"达到批处理时限，还有 {remaining} 个文件未处理。"
+    return {
+        "ok": failed_count == 0 and remaining == 0,
+        "directory": str(root),
+        "check": check,
+        "changed": changed_count > 0,
+        "total_count": len(sources),
+        "changed_count": changed_count,
+        "unchanged_count": unchanged_count,
+        "failed_count": failed_count,
+        "remaining_count": remaining,
+        "changed_files": changed_files,
+        "failures": failures,
+        "proposal": proposal,
+    }
 
 
 # ── 路由辅助 ─────────────────────────────────────────
@@ -391,11 +521,13 @@ def _format_with_ruff(p: Path, *, check: bool, indent: int) -> dict:
     #   2  = 错误
     # 注意:check 模式下文件未被改写,file_size 必然不变;
     # 此时唯一判断 changed 的依据是 ruff 的 returncode。
-    file_size_after = p.stat().st_size
     if check:
+        file_size_after = file_size_before
         changed = r.returncode != 0
     else:
-        changed = file_size_after != file_size_before
+        after_bytes = p.read_bytes()
+        file_size_after = len(after_bytes)
+        changed = after_bytes != before_bytes
 
     if r.returncode == 2:
         # 错误:读取 stderr 第一行作为错误描述

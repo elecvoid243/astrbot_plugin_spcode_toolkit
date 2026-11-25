@@ -66,7 +66,8 @@ async def test_file_remove_blocked_in_readonly(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_code_format_blocked_in_readonly(tmp_path, monkeypatch):
+@pytest.mark.parametrize("directory", [False, True])
+async def test_code_format_blocked_in_readonly(tmp_path, monkeypatch, directory):
     fs_access.set_mode_for_umo(UMO, fs_access.FileAccessMode.READONLY)
     target = tmp_path / "victim.py"
     target.write_text("x=1\n", encoding="utf-8")
@@ -83,7 +84,9 @@ async def test_code_format_blocked_in_readonly(tmp_path, monkeypatch):
         raise AssertionError("unguarded code_format.format was called")
 
     monkeypatch.setattr(code_format_mod, "format", _fail)
-    result = await CodeFormatTool().call(_make_context(), filepath=str(target))
+    result = await CodeFormatTool(directory_enabled=directory).call(
+        _make_context(), filepath=str(tmp_path if directory else target)
+    )
     assert not called
     assert "readonly" in str(result)
 

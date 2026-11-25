@@ -129,6 +129,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
+| `code_format_directory_enabled` | 布尔 | `false` | 允许 `code_format` 的 `filepath` 接受目录绝对路径并递归格式化 |
 | `default_style` | 单选 | `"llvm"` | clang-format `BasedOnStyle` 预设（仅 C/C++/Java/JS/TS/C# 生效；项目内 `.clang-format` 文件优先）：llvm / google / chromium / microsoft / webkit / gnu。legacy astyle 风格名已从选项移除，既有配置中的旧值仍被自动映射 |
 | `default_indent` | 整数 | `4` | clang-format `IndentWidth` 缩进空格数（1-16）。ruff 用自身默认配置 |
 | `column_limit` | 整数 | `80` | clang-format `ColumnLimit` 单行最大列数（0 = 不限制）。选 microsoft(120)/gnu(79) 预设时注意同步调整 |
@@ -223,6 +224,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 - **幂等语义**：第二次格式化同一文件 → `changed=False`
 - **保持原文件编码**（2026-08-14 起字节级保真）：写回 clang-format 原始输出字节，UTF-8 / UTF-8 BOM / GBK/cp936 / CRLF 全部原样保留
 - 支持干跑模式（`check=true`，不写回，仅报告是否有改动）
+- 开启插件配置中的「启用目录批量格式化」后，调用 `code_format` 时可将 `filepath` 设为目录绝对路径。工具递归处理支持的源码文件，跳过隐藏目录、常见依赖和构建目录以及符号链接和 Windows 目录联接。结果汇总改动、失败和因超时尚未处理的文件数。`check=true` 可预览整批改动。
 
 ### es_search - 文件名极速搜索
 

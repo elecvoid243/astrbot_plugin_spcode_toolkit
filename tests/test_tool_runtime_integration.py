@@ -126,6 +126,46 @@ def test_python_format_check_and_crap_use_bundle(tmp_path: Path) -> None:
     assert risk["ok"] is True and risk["engine"] == "crap4py"
 
 
+def test_directory_format_runs_through_bundle(tmp_path: Path) -> None:
+    original = {
+        "a.py": "x= 1 \n",
+        "bad.py": "def invalid(\n",
+        "nested/b.cpp": "int b(){return 2;}\n",
+        "nested/clean.py": "y = 2\n",
+        "nested/c.txt": "x=1\n",
+        ".git/hook.py": "x=1\n",
+        "node_modules/dep.js": "let x=1;\n",
+    }
+    root = tmp_path.resolve()
+    for name, content in original.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    expected_changed = ["a.py", "nested/b.cpp"]
+    preview = code_format.format(str(root), check=True, allow_directory=True)
+    assert preview["check"] is True
+    assert preview["changed_files"] == expected_changed
+    assert all(
+        (root / name).read_text(encoding="utf-8") == content
+        for name, content in original.items()
+    )
+
+    written = code_format.format(str(root), allow_directory=True)
+    assert written["ok"] is False
+    assert written["total_count"] == 4
+    assert written["failed_count"] == 1
+    assert written["unchanged_count"] == 1
+    assert written["remaining_count"] == 0
+    assert written["changed_files"] == expected_changed
+    assert written["failures"][0]["path"] == "bad.py"
+    for name, content in original.items():
+        changed = (root / name).read_text(encoding="utf-8") != content
+        assert changed == (name in expected_changed)
+
+    assert code_format.format(str(root), allow_directory=True)["changed"] is False
+
+
 def test_cpp_format_check_and_crap_use_bundle(tmp_path: Path) -> None:
     source = tmp_path / "sample.cpp"
     source.write_text("int f(int x){if(x>0){return x;}return 0;}\n", encoding="utf-8")

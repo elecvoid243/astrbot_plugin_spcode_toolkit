@@ -111,6 +111,7 @@ _DEFAULT_CONFIG = {
     # 注入到 CodeFormatTool 实例属性 default_style / default_indent)
     "default_style": "llvm",  # clang-format 默认风格(兼容 legacy astyle 风格名)
     "default_indent": 4,  # clang-format 默认缩进空格数
+    "code_format_directory_enabled": False,
     # 2026-09-12: clang-format 原生选项集(键见 tools/code_format.py
     # CLANG_FORMAT_OPTION_SPEC;fallback 场景,项目内 .clang-format 文件优先)
     "column_limit": 80,  # ColumnLimit:单行最大列数(0 = 不限制)
@@ -219,6 +220,9 @@ class SPCodeToolkit(star.Star):
             # 缺失时用 dataclass 默认("llvm" / 4)。2026-09-12 起同时注入
             # clang-format 原生选项集 default_options。)
             elif isinstance(t, CodeFormatTool):
+                t.directory_enabled = (
+                    _config.get("code_format_directory_enabled") is True
+                )
                 t.default_style = str(_config.get("default_style") or "llvm")
                 try:
                     t.default_indent = int(_config.get("default_indent") or 4)
