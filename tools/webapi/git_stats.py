@@ -364,6 +364,7 @@ async def handle(
         "-c",
         "color.ui=never",
         "log",
+        "--relative",
         f"--pretty={_PRETTY}",
         "--numstat",
         "--no-renames",

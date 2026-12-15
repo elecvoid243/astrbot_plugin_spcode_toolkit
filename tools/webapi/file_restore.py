@@ -12,9 +12,8 @@ import time as _time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .._helpers import _validate_worktree_param
-from ..project import state as _proj_state
 from ._helpers import (
+    _working_directory,
     _run_git_async,
     _validate_repo_relative_file,
     X_TRULY_STAGED,
@@ -156,59 +155,11 @@ async def handle(
     wt_raw = body.get("worktree")
     worktree_param = wt_raw if isinstance(wt_raw, str) else None
 
-    # 4. Feature flag 校验
-    if not (
-        plugin._config.get("agentsmd_enabled", True)
-        and plugin._config.get("codegraph_enabled", True)
-    ):
+    directory, reason = await _working_directory(umo, worktree_param)
+    if reason:
         return _make_file_restore_empty_envelope(
-            umo=umo,
-            file=file_path,
-            reason="feature_disabled",
-            elapsed_ms=_elapsed(),
+            umo=umo, file=file_path, reason=reason, elapsed_ms=_elapsed()
         )
-
-    # 5. umo 解析与回退(与 git-diff 完全相同)
-    # PR-7 (2026-06-23): 数据源从 ``plugin._loaded_projects`` 迁移到
-    # ``tools.project.state`` 模块级单例 + ``plugin.get_loaded_project()``。
-    if umo:
-        info = plugin.get_loaded_project(umo)
-    else:
-        all_items = _proj_state.items()
-        if not all_items:
-            info = None
-        else:
-            _, info = max(
-                all_items.items(),
-                key=lambda kv: kv[1].get("loaded_at", 0),
-            )
-    if info is None:
-        return _make_file_restore_empty_envelope(
-            umo=umo,
-            file=file_path,
-            reason="no_project_loaded",
-            elapsed_ms=_elapsed(),
-        )
-    directory = info.get("directory", "")
-
-    # 6. worktree 校验(6 步防御,与 git-diff 完全相同)
-    if worktree_param is not None and worktree_param.strip():
-        validated_wt, wt_err = _validate_worktree_param(
-            plugin._git_binary(), directory, worktree_param
-        )
-        if wt_err is not None:
-            logger.warning(
-                f"[file-restore] rejected ?worktree={worktree_param!r} "
-                f"(loaded={directory!r})"
-            )
-            return _make_file_restore_empty_envelope(
-                umo=umo,
-                file=file_path,
-                reason=wt_err,
-                directory=directory,
-                elapsed_ms=_elapsed(),
-            )
-        directory = validated_wt
 
     # 7. 目录存在性
     if not Path(directory).is_dir():

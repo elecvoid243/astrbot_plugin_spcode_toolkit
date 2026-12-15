@@ -1,22 +1,13 @@
 """Tests for the ?worktree query parameter on GET /spcode/git-diff.
 
-Spec: docs/superpowers/specs/2026-06-18-git-worktree-switcher-design.md §2.3
-Author: elecvoid243 @ 2026-06-18
-
-6-step defense (each test exercises one step):
-  1. Empty / whitespace / None rejection
-  2. Path-traversal character rejection
-  3. Absolute-path requirement
-  4. Hidden-directory rejection
-  5. Realpath / symlink resolution
-  6. git-common-dir match (cross-repo defense)
+The mocked host exposes one approved checkout per request. The real host's
+membership checks and project-subdirectory mapping run in AstrBot integration tests.
 """
 
 from __future__ import annotations
 
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -36,7 +27,7 @@ if str(_PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(_PROJECT_DIR))
 
 from astrbot_plugin_spcode_toolkit import main as _main_mod  # noqa: E402
-from tools.project import state as _proj_state  # noqa: E402
+from tests import workspaces  # noqa: E402
 from tools.webapi import git_diff as _git_diff  # noqa: E402
 
 SPCodeToolkit = _main_mod.SPCodeToolkit
@@ -50,21 +41,13 @@ SPCodeToolkit = _main_mod.SPCodeToolkit
 def _make_plugin() -> Any:
     plugin = SPCodeToolkit.__new__(SPCodeToolkit)
     plugin.context = MagicMock()
-    # PR-7 (2026-06-23): ``_loaded_projects`` 不再是实例属性,
-    # 但保留赋值以免早期 MagicMock 测试断言该属性存在时报 AttributeError。
-    plugin._loaded_projects = {}
-    plugin._loaded_agents = {}
     plugin._codegraph_projects = {}
     plugin._config = {
-        "agentsmd_enabled": True,
         "codegraph_enabled": True,
         "codegraph_project": "",
         "file_remove_blacklist": None,
         "git_path": "",
     }
-    # PR-7 (2026-06-23): handler 通过 ``plugin.get_loaded_project(umo)``
-    # 走 state,所以把方法代理到 state。
-    plugin.get_loaded_project = _proj_state.get
     return plugin
 
 
@@ -83,17 +66,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    plugin._loaded_projects[umo] = {  # 兼容性保留(详见 PR-7 注释);实际生效走 state
-        "directory": str(directory),
-        "loaded_at": time.time(),
-    }
-    _proj_state.put(
-        umo,
-        {
-            "directory": str(directory),
-            "loaded_at": time.time(),
-        },
-    )
+    workspaces.select(umo, str(directory))
 
 
 def _mock_query(monkeypatch, **values):
@@ -126,7 +99,7 @@ async def test_worktree_param_returns_diff_for_linked_worktree(
     (wt2 / "wt2_only.txt").write_text("wt2", encoding="utf-8")
     # Mark as intent-to-add so plain `git diff` reports the new file
     subprocess.run(["git", "add", "-N", "wt2_only.txt"], cwd=wt2, check=True)
-    _load_project(plugin, "test:umo", str(tmp_path))
+    _load_project(plugin, "test:umo", str(wt2))
 
     _mock_query(monkeypatch, worktree=str(wt2), umo="test:umo")
     result = await _git_diff.handle(plugin)
@@ -166,11 +139,9 @@ async def test_worktree_param_empty_uses_primary(plugin, tmp_path, monkeypatch):
     assert data["directory"] == str(tmp_path)
 
 
-# ─── Spec §2.2: empty / whitespace → use primary (backward compat) ───
-
-
-async def test_worktree_whitespace_only_uses_primary(plugin, tmp_path, monkeypatch):
-    """Whitespace-only worktree → treated as missing (spec §2.2)."""
+async def test_worktree_whitespace_cannot_select_directory(
+    plugin, tmp_path, monkeypatch
+):
     _init_git_repo(tmp_path)
     (tmp_path / "a.txt").write_text("a", encoding="utf-8")
     subprocess.run(["git", "add", "-N", "a.txt"], cwd=tmp_path, check=True)
@@ -179,8 +150,8 @@ async def test_worktree_whitespace_only_uses_primary(plugin, tmp_path, monkeypat
     _mock_query(monkeypatch, worktree="   ", umo="test:umo")
     result = await _git_diff.handle(plugin)
     data = result["data"]
-    assert data["loaded"] is True
-    assert data["directory"] == str(tmp_path)
+    assert data["loaded"] is False
+    assert data["reason"] == "worktree_invalid"
 
 
 # ─── Defense step 2: path traversal ──────────────────────────────────
@@ -325,7 +296,7 @@ async def test_worktree_param_accepts_dotworktrees_subdir(
     )
     (wt_path / "feat.txt").write_text("x", encoding="utf-8")
     subprocess.run(["git", "add", "-N", "feat.txt"], cwd=wt_path, check=True)
-    _load_project(plugin, "test:umo", str(tmp_path))
+    _load_project(plugin, "test:umo", str(wt_path))
 
     _mock_query(monkeypatch, worktree=str(wt_path), umo="test:umo")
     result = await _git_diff.handle(plugin)

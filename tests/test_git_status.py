@@ -19,14 +19,13 @@
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.conftest import _make_plugin, make_web_request_mock
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_status as _gs
 
 pytestmark = pytest.mark.asyncio
@@ -53,7 +52,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 def _call_handle(monkeypatch, plugin, **kwargs):
@@ -72,18 +71,10 @@ def _call_handle(monkeypatch, plugin, **kwargs):
 class TestPreflight:
     async def test_no_project_loaded(self, monkeypatch, plugin) -> None:
         """无 umo + state 空 → no_project_loaded。"""
-        _proj_state.reset()
+        workspaces.reset()
         result = await _call_handle(monkeypatch, plugin)
         assert result["data"]["loaded"] is False
         assert result["data"]["reason"] == "no_project_loaded"
-
-    async def test_feature_disabled(self, monkeypatch, plugin) -> None:
-        """agentsmd_enabled = False → feature_disabled。"""
-        _load_project(plugin, "u:m", str(Path.cwd()))
-        plugin._config["agentsmd_enabled"] = False
-        result = await _call_handle(monkeypatch, plugin)
-        assert result["data"]["loaded"] is False
-        assert result["data"]["reason"] == "feature_disabled"
 
     async def test_directory_missing(self, monkeypatch, plugin) -> None:
         """loaded 目录被删 → directory_missing。"""

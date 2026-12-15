@@ -4,7 +4,7 @@
 
 Covers ``_get_staged_files`` which is shared by the git-stage,
 git-unstage, and git-commit endpoints so all three return canonical
-repository-relative paths.
+project-relative paths.
 """
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ async def test_get_staged_files_uses_nul_delimited_output(monkeypatch) -> None:
             "-c",
             "color.ui=never",
             "diff",
+            "--relative",
             "--cached",
             "--name-only",
             "-z",

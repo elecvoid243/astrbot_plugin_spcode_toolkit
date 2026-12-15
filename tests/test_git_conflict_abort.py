@@ -28,9 +28,8 @@ import pytest  # noqa: E402
 
 def _make_plugin():
     plugin = MagicMock()
-    plugin._config = {"agentsmd_enabled": True, "codegraph_enabled": True}
+    plugin._config = {"codegraph_enabled": True}
     plugin._git_binary.return_value = "git"
-    plugin.get_loaded_project.return_value = {"directory": "/repo"}
     return plugin
 
 
@@ -91,7 +90,12 @@ class TestAbortValidation:
             patch(
                 "tools.webapi.git_conflict_abort._read_post_mutation_branch_state",
                 new_callable=AsyncMock,
-                return_value={"branches": [], "total": 0, "current": "main", "detached": False},
+                return_value={
+                    "branches": [],
+                    "total": 0,
+                    "current": "main",
+                    "detached": False,
+                },
             ),
         ):
             mock_pf.return_value = (
@@ -122,7 +126,12 @@ class TestAbortValidation:
             patch(
                 "tools.webapi.git_conflict_abort._run_git_async",
                 new_callable=AsyncMock,
-                return_value={"ok": False, "stdout": "", "stderr": "fatal: error", "code": 128},
+                return_value={
+                    "ok": False,
+                    "stdout": "",
+                    "stderr": "fatal: error",
+                    "code": 128,
+                },
             ),
             patch(
                 "tools.webapi.git_conflict_abort._read_operation_ref",

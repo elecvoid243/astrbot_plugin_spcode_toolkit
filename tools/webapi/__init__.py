@@ -1,63 +1,4 @@
-# tools/webapi/__init__.py
-"""Web API endpoint handlers, extracted from main.py.
-
-This package owns the ``/spcode/*`` HTTP endpoints consumed by the
-Dashboard / WebUI:
-
-  * ``/spcode/project-status``  (GET)
-  * ``/spcode/project-load``    (POST)  # 2026-07-28 — 静默加载项目(2026-11-07:
-                                        #   仅登记目录 + 注入已存在的 AGENTS.md)
-  * ``/spcode/git-worktrees``   (GET)
-  * ``/spcode/git-diff``        (GET)
-  * ``/spcode/git-status``      (GET)   # v2.13+
-  * ``/spcode/git-log``         (GET)   # v3.7
-  * ``/spcode/file-browser``    (GET)
-  * ``/spcode/home-directory``  (GET) # 2026-08-15 — 目录选择器起始目录
-  * ``/spcode/drives``          (GET) # 2026-08-15 — 目录选择器盘符枚举
-  * ``/spcode/file-binary``     (GET)   # 2026-07-22 — 原始字节流(供 BinaryPreview)
-  * ``/spcode/file-restore``    (POST)
-  * ``/spcode/file-discard-hunk`` (POST) # v2.16.0 (2026-07-06)
-  * ``/spcode/file-search``     (POST)  # v2.15.0 (2026-07-02)
-  * ``/spcode/file-name-search`` (POST) # v2.15.0 (2026-07-02)
-  * ``/spcode/git-stage``       (POST)  # v3.7
-  * ``/spcode/git-unstage``     (POST)  # v3.7
-  * ``/spcode/git-commit``      (POST)  # v3.7
-  * ``/spcode/git-init``        (POST)  # v2.17.0 (2026-07-15) — git init 端点
-  * ``/spcode/git-repo-check``   (GET)   # v2.18.0 (2026-07-16) - git 仓库探测
-  * ``/spcode/git-show``        (GET)   # v3.8 (2026-06-25)
-  * ``/spcode/git-stats``       (GET)   # v2.21 (2026-07-18)
-  * ``/spcode/git-worktree-add``   (POST)  # v2.14.0 (2026-06-26) — PR-B ADD endpoint
-  * ``/spcode/git-worktree-remove`` (POST) # v2.14.0 (2026-06-26) — PR-C REMOVE endpoint
-  * ``/spcode/git-worktree-lock``   (POST)  # v2.14.0 (2026-06-26) — PR-D LOCK endpoint
-  * ``/spcode/git-worktree-unlock`` (POST)  # v2.14.0 (2026-06-26) — PR-D UNLOCK endpoint
-  * ``/spcode/codegraph-status``    (GET)  # v2.14.x (2026-06-28)
-  * ``/spcode/codegraph-set``       (POST) # 2026-08-06 — 静默切换默认项目
-  * ``/spcode/codegraph-init``      (POST) # 2026-09-08 — 静默初始化/更新索引
-  * ``/spcode/git-reset``           (POST) # v2.27.0 (2026-09-09) — 重置当前分支到指定 commit
-  * ``/spcode/git-tag-create``      (POST) # 2026-09-12 — 创建轻量 tag(提交对话框打 tag)
-
-  * ``/spcode/terminal/start``    (POST)  # 2026-09-01 — 终端会话启动
-  * ``/spcode/terminal/stream``   (GET)   # 2026-09-01 — 终端输出 SSE 流
-  * ``/spcode/terminal/input``    (POST)  # 2026-09-01 — 终端输入
-  * ``/spcode/terminal/interrupt`` (POST)  # 2026-09-01 — 终端中断
-  * ``/spcode/terminal/stop``     (POST)  # 2026-09-01 — 终端终止
-  * ``/spcode/terminal/status``   (GET)   # 2026-09-01 — 终端状态快照
-
-  * ``/spcode/git-file``         (GET)   # spec B (2026-07-11)
-  * ``/spcode/git-file-diff``    (GET)   # v2.30.0 (2026-10-06) — 任意两版本单文件比较
-  * ``/spcode/git-file-export``  (POST)  # v2.31.0 (2026-10-06) — 历史版本导出到临时文件
-  * ``/spcode/docs``             (POST)  # spec B (2026-07-11) — create/upsert
-  * ``/spcode/docs``             (PATCH) # spec B (2026-07-11) — rename
-  * ``/spcode/docs``             (DELETE) # spec B (2026-07-11) — delete
-
-Each endpoint lives in its own module (e.g. ``project_status.handle``).
-``register_webapi_routes`` is the single entry-point main.py calls
-during ``initialize()``; it iterates :data:`ROUTES` and adapts every
-handler to the ``view_handler`` interface via :func:`_wrap`.
-
-See docs/superpowers/specs/2026-06-23-webapi-extraction-design.md
-for the full architecture.
-"""
+"""Register the professional SPCode operations."""
 
 from __future__ import annotations
 
@@ -77,7 +18,6 @@ from . import (
     codegraph_set,  # 2026-08-06 静默切换 codegraph 项目 (POST /spcode/codegraph-set)
     codegraph_status,  # v2.14.x (2026-06-28)
     docs_crud,  # spec B (2026-07-11): POST/PATCH/DELETE /spcode/docs
-    drives,  # 2026-08-15 GET /spcode/drives(目录选择器盘符枚举)
     file_binary,  # 2026-07-22: GET /spcode/file-binary(原始字节,供 BinaryPreview)
     file_browser,
     file_discard_hunk,  # v2.16.0 (2026-07-06)
@@ -122,21 +62,11 @@ from . import (
     git_status,
     git_tag_create,  # 2026-09-12 — POST git-tag-create(提交对话框打 tag)
     git_unstage,
-    git_worktree_add,  # v2.14.0 (2026-06-26)
-    git_worktree_lock,  # v2.14.0 (2026-06-26)
-    git_worktree_remove,  # v2.14.0 (2026-06-26)
-    git_worktree_unlock,  # v2.14.0 (2026-06-26)
-    git_worktrees,
     host_file_write,
     host_file_manage,
-    home_directory,  # 2026-08-15 GET /spcode/home-directory(目录选择器起始目录)
     operation_progress,  # 2026-08-06 静默操作实时进度 (GET /spcode/operation-progress)
-    project_load,  # 2026-07-28 静默加载项目 (POST /spcode/project-load)
-    project_status,
-    project_unload,  # 2026-08-06 静默卸载项目 (POST /spcode/project-unload)
     terminal,  # 2026-09-01: 终端子页面 (POST/GET /spcode/terminal/*)
     vivado_status,  # PR-4 2026-07-23
-    worktree_activate,  # 2026-08-20 激活/取消激活 worktree (POST /spcode/worktree-activate)
 )
 
 logger = logging.getLogger(__name__)
@@ -156,24 +86,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "Save a host text file against its revision",
     ),
     (
-        "/spcode/project-status",
-        ["GET"],
-        project_status.handle,
-        "获取 spcode 当前会话已加载的项目信息(供 dashboard 调用)",
-    ),
-    (
-        "/spcode/project-load",  # 2026-07-28 静默加载项目
-        ["POST"],
-        project_load.handle,
-        "静默加载项目(登记目录;AGENTS.md 存在则注入,不生成、不初始化 codegraph)",
-    ),
-    (
-        "/spcode/project-unload",  # 2026-08-06 静默卸载项目
-        ["POST"],
-        project_unload.handle,
-        "静默卸载当前会话已加载的项目(供 dashboard 调用)",
-    ),
-    (
         "/spcode/codegraph-set",  # 2026-08-06 静默切换 codegraph 默认项目
         ["POST"],
         codegraph_set.handle,
@@ -190,12 +102,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         ["GET"],
         operation_progress.handle,
         "查询静默操作实时进度(供 dashboard 轮询)",
-    ),
-    (
-        "/spcode/git-worktrees",
-        ["GET"],
-        git_worktrees.handle,
-        "列出已加载项目的 git worktree 列表",
     ),
     (
         "/spcode/git-diff",
@@ -336,18 +242,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "读取白名单文件(PDF/DOCX/XLSX/CSV/MD)的原始字节,支持 ?ref= 历史版本",
     ),
     (
-        "/spcode/home-directory",  # 2026-08-15 目录选择器起始目录
-        ["GET"],
-        home_directory.handle,
-        "返回宿主账户 home 目录(目录选择器起始位置,供 dashboard 应用内文件浏览器使用)",
-    ),
-    (
-        "/spcode/drives",  # 2026-08-15 目录选择器盘符枚举
-        ["GET"],
-        drives.handle,
-        "返回宿主可用磁盘/根目录列表(目录选择器'此电脑'视图,Windows 多盘符导航)",
-    ),
-    (
         "/spcode/file-search",  # v2.15.0 (2026-07-02)
         ["POST"],
         file_search.handle,
@@ -376,36 +270,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         ["POST"],
         file_discard_hunk.handle,
         "按 hunk 丢弃工作区改动(unified diff 文本入参,git apply --reverse)",
-    ),
-    (
-        "/spcode/git-worktree-add",  # v2.14.0 (2026-06-26)
-        ["POST"],
-        git_worktree_add.handle,
-        "创建 git worktree(git CLI 旗标平铺)",
-    ),
-    (
-        "/spcode/git-worktree-remove",  # v2.14.0 (2026-06-26)
-        ["POST"],
-        git_worktree_remove.handle,
-        "删除 git worktree (硬禁 main,locked 拒,force=true 跳过 dirty)",
-    ),
-    (
-        "/spcode/git-worktree-lock",  # v2.14.0 (2026-06-26)
-        ["POST"],
-        git_worktree_lock.handle,
-        "锁定 git worktree(可选 --reason),main 允许但 git 自身拒绝",
-    ),
-    (
-        "/spcode/git-worktree-unlock",  # v2.14.0 (2026-06-26)
-        ["POST"],
-        git_worktree_unlock.handle,
-        "解锁 git worktree,main 允许但 git 自身拒绝",
-    ),
-    (
-        "/spcode/worktree-activate",  # 2026-08-20
-        ["POST"],
-        worktree_activate.handle,
-        "激活/取消激活 worktree(激活后注入 extra_user_content_parts,让 LLM 知道在哪个 worktree 工作)",
     ),
     (
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
@@ -621,9 +485,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
 
 # 旧方法名 -> 新模块级 handler (for back-compat / introspection)
 HANDLERS: dict[str, Callable] = {
-    "handle_get_project_status": project_status.handle,
-    "handle_post_project_load": project_load.handle,  # 2026-07-28 静默加载
-    "handle_get_git_worktrees": git_worktrees.handle,
     "handle_get_git_diff": git_diff.handle,
     "handle_get_git_diff_file": git_diff.handle_file,  # v2.32.0 渐进式加载
     "handle_get_git_diff_full": git_diff.handle_full,  # v2.32.0 渐进式加载
@@ -639,8 +500,6 @@ HANDLERS: dict[str, Callable] = {
     "handle_get_git_log": git_log.handle,
     "handle_get_git_show": git_show.handle,  # v3.8 (2026-06-25)
     "handle_get_file_browser": file_browser.handle,
-    "handle_get_home_directory": home_directory.handle,  # 2026-08-15
-    "handle_get_drives": drives.handle,  # 2026-08-15
     "handle_post_file_discard_hunk": file_discard_hunk.handle,
     "handle_post_file_search": file_search.handle,  # v2.15.0 (2026-07-02)
     "handle_post_file_name_search": file_name_search.handle,  # v2.15.0 (2026-07-02)
@@ -651,11 +510,6 @@ HANDLERS: dict[str, Callable] = {
     "handle_post_git_commit_amend": git_commit_amend.handle,  # 2026-08-13
     "handle_post_git_tag_create": git_tag_create.handle,  # 2026-09-12
     "handle_post_git_init": git_init.handle,  # v2.17.0 (2026-07-15)
-    "handle_post_git_worktree_add": git_worktree_add.handle,  # v2.14.0 (2026-06-26)
-    "handle_post_git_worktree_lock": git_worktree_lock.handle,  # v2.14.0 (2026-06-26)
-    "handle_post_git_worktree_remove": git_worktree_remove.handle,  # v2.14.0 (2026-06-26)
-    "handle_post_git_worktree_unlock": git_worktree_unlock.handle,  # v2.14.0 (2026-06-26)
-    "handle_post_worktree_activate": worktree_activate.handle,  # 2026-08-20
     "handle_get_codegraph_status": codegraph_status.handle,  # v2.14.x (2026-06-28)
     "handle_post_btw": btw.handle,  # v2.20 (2026-07-17)
     "handle_get_git_file": git_file.handle,  # spec B (2026-07-11)
@@ -696,7 +550,9 @@ HANDLERS: dict[str, Callable] = {
 }
 
 
-def _wrap(handler: Callable, plugin: SPCodeToolkit) -> Callable:
+def _wrap(
+    handler: Callable, plugin: SPCodeToolkit, route: str | None = None
+) -> Callable:
     """Adapt a handler to the ``view_handler`` interface.
 
     Reads request fields from ``astrbot.api.web.request`` — the
@@ -706,10 +562,6 @@ def _wrap(handler: Callable, plugin: SPCodeToolkit) -> Callable:
     values from the request:
 
     * ``umo``             — GET  ``query.umo``  /  POST ``body.umo``
-                            (POST falls back to ``query.umo`` so callers
-                            that only send the query string still address
-                            the right session instead of the
-                            most-recently-loaded one)
     * ``worktree``        — GET  ``query.worktree``  /  POST ``body.worktree``
                             (same body-first / query-fallback rule)
     * ``scope``           — GET  ``query.scope`` (default ``"unstaged"``)
@@ -743,6 +595,16 @@ def _wrap(handler: Callable, plugin: SPCodeToolkit) -> Callable:
         # is called.
         from astrbot.api import web
 
+        if route in CHAT_FIELDS:
+            if not isinstance(getattr(web.request, "chat_origin", None), str):
+                return web.error_response("An owned chat is required", status_code=403)
+            from ._chat_access import authorize_chat_consumer
+
+            try:
+                await authorize_chat_consumer(route, web.request)
+            except (OSError, RuntimeError, ValueError) as exc:
+                return web.error_response(str(exc), status_code=403)
+
         has_body = web.request.method in ("POST", "PATCH", "DELETE")
         call_kwargs: dict[str, Any] = {}
 
@@ -754,12 +616,6 @@ def _wrap(handler: Callable, plugin: SPCodeToolkit) -> Callable:
 
         if "umo" in accepts:
             if has_body:
-                # Body wins; the query string is a fallback. Several
-                # bundled composables (and any cached older bundle) pass
-                # ?umo= for POSTs too, and dropping it silently made the
-                # handler resolve "most-recently-loaded project across
-                # ALL sessions" — i.e. write into another conversation's
-                # repo. Accepting the query keeps such callers correct.
                 call_kwargs["umo"] = (
                     body.get("umo") or web.request.query.get("umo") or None
                 )
@@ -789,45 +645,24 @@ def _wrap(handler: Callable, plugin: SPCodeToolkit) -> Callable:
 
         return await handler(plugin, **call_kwargs)
 
+    from ._chat_access import CHAT_FIELDS
+
+    if route in CHAT_FIELDS:
+        view.__astrbot_chat_guard__ = "spcode-owned-workspace-v2"
     return view
 
 
 def register_webapi_routes(plugin: SPCodeToolkit) -> None:
-    """Register all 65 ``/spcode/*`` routes against ``plugin.context``.
+    """Register the extension's enabled Web API handlers.
 
-    Called once from ``main.py.initialize()``.  Failures are logged
-    but never raised — a single broken endpoint should not block
-    plugin load.
-
-    端点数演进:
-    v2.22.0 (2026-07-27): 39 -> 45 (+plan-mode POST 1 + git-merge/cherry-pick/
-                          conflict 系列 5 端点)
-    2026-07-28: 45 -> 46 (+1 POST /spcode/project-load 静默加载项目)
-    2026-08-06: 46 -> 50 (+project-unload +codegraph-set +operation-progress;
-                对账补登此前漏记的 conflict 系列实际为 47)
-    2026-08-12: 50 -> 53 (+git-pull +git-push +git-remote-set-url)
-    2026-08-12: 53 -> 55 (+code-check +code-format)
-    2026-08-13: 55 -> 56 (+git-commit-amend)
-    2026-08-15: 56 -> 57 (+home-directory GET /spcode/home-directory)
-    2026-08-15: 57 -> 58 (+drives GET /spcode/drives)
-    2026-08-16: 58 -> 60 (+git-remotes GET +git-remote-remove POST)
-    2026-08-20: 60 -> 61 (+worktree-activate POST /spcode/worktree-activate)
-    2026-08-21: 61 -> 65 (+git-stash GET/POST +git-stash-pop POST
-                +git-stash-drop POST)
-    2026-09-01: 65 -> 71 (+spcode/terminal/* 6 端点: start/stream/input/
-                interrupt/stop/status)
-    2026-09-08: 71 -> 72 (+codegraph-init POST /spcode/codegraph-init)
-    2026-09-09: 72 -> 73 (+git-reset POST /spcode/git-reset)
-    2026-09-14: 73 -> 74 (+file-remove-restore POST /spcode/file-remove/restore)
-    2026-10-25: 74 -> 79 (+git-diff/file GET +git-diff/full GET,
-                渐进式加载配套;git-diff 改元数据分页端点;计数含此前
-                v2.30/v2.31 新增但未入账的 git-file-diff / git_file_export)
+    Args:
+        plugin: Initialized SPCode instance.
     """
     for route, methods, handler, desc in ROUTES:
         try:
             plugin.context.register_web_api(
                 route=route,
-                view_handler=_wrap(handler, plugin),
+                view_handler=_wrap(handler, plugin, route.removeprefix("/spcode/")),
                 methods=methods,
                 desc=desc,
             )
@@ -846,7 +681,6 @@ __all__ = [
     "codegraph_init",  # 2026-09-08
     "codegraph_status",  # v2.14.x (2026-06-28)
     "docs_crud",  # spec B (2026-07-11)
-    "drives",  # 2026-08-15
     "file_browser",
     "file_binary",  # 2026-07-22: 原始字节流(供 BinaryPreview)
     "file_discard_hunk",  # v2.16.0 (2026-07-06)
@@ -884,15 +718,6 @@ __all__ = [
     "git_status",
     "git_tag_create",  # 2026-09-12
     "git_unstage",
-    "git_worktree_add",  # v2.14.0
-    "git_worktree_lock",  # v2.14.0
-    "git_worktree_remove",  # v2.14.0
-    "git_worktree_unlock",  # v2.14.0
-    "git_worktrees",
-    "home_directory",  # 2026-08-15
-    "project_load",  # 2026-07-28 静默加载
-    "project_status",
     "terminal",  # 2026-09-01
     "vivado_status",  # PR-4 2026-07-23
-    "worktree_activate",  # 2026-08-20
 ]

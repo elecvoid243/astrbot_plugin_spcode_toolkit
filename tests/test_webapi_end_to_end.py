@@ -18,7 +18,6 @@ The tests use a plain :class:`unittest.mock.MagicMock` for
 
 from __future__ import annotations
 
-import os
 from unittest.mock import MagicMock
 
 import pytest
@@ -30,10 +29,7 @@ from tools.webapi import HANDLERS, ROUTES, _wrap, register_webapi_routes
 def _make_minimal_plugin() -> MagicMock:
     """Plugin mock with the attributes most handlers touch."""
     plugin = MagicMock()
-    plugin._loaded_projects = {}
-    plugin._loaded_agents = {}
     plugin._config = {
-        "agentsmd_enabled": False,
         "codegraph_enabled": False,
         "git_path": "",
     }
@@ -114,39 +110,10 @@ def test_btw_handler_excluded_from_smoke() -> None:
 
 
 def test_routes_table_covers_all_endpoints() -> None:
-    """The route table lists all spcode webapi endpoints.
-
-    v2.17.0 (2026-07-15) 新增 6 个 git 端点(init/branches/create/delete/switch/revert)。
-    v2.18.0 (2026-07-16) 新增 1 个 git 端点(repo-check)。
-    端点总数演进:24 (spec B) -> 30 (v2.17.0) -> 31 (v2.18.0) -> 32 (v2.20 btw)
-    -> 33 (2026-07-17 file-write) -> 35 (2026-07-18 file-rename/remove)
-    -> 36 (2026-07-22 file-binary) -> 37 (PR-4 vivado-status).
-    - 24 个之前端点:9 GET + 11 POST + 1 PATCH + 1 DELETE = 22 routes,
-      部分端点共享路径(/spcode/docs 用 POST/PATCH/DELETE 三方法)。
-    - v2.17.0 新增:1 GET (git-branches) + 5 POST (init/create/delete/switch/revert)。
-    - v2.18.0 新增:1 GET (git-repo-check)。
-    - 31 entries:12 GET + 17 POST + 1 PATCH + 1 DELETE (含 /spcode/docs 多方法)。
-    - 2026-07-17~28: +file-write / file-rename / file-remove / file-binary /
-      git-stats / vivado-status / git-merge / git-cherry-pick /
-      git-conflict-status / git-conflict-resolve / git-conflict-continue /
-      git-conflict-abort / project-load POST
-    - 2026-08-03: +1 POST (git-squash);2026-08-06 对账补登 conflict 系列
-    - 2026-08-06: +2 POST (project-unload / codegraph-set) +1 GET (operation-progress)
-      → 50 entries (17 GET + 31 POST + 1 PATCH + 1 DELETE)
-    - 2026-09-12: +1 POST (git-tag-create,提交对话框打 tag)
-      → 51 entries (17 GET + 32 POST + 1 PATCH + 1 DELETE)
-    - 2026-10-06: +1 GET (git-file-diff 任意两版本单文件比较,v2.30.0)
-    - 2026-10-06: +1 POST (git-file-export 历史版本导出并打开,v2.31.0)
-    - 2026-10-25: +2 GET (git-diff/file 单文件按需 patch + git-diff/full
-      全量 patch,渐进式加载配套;git-diff 改元数据分页端点,v2.32.0)
-    """
     routes = {entry[0] for entry in ROUTES}
     assert routes == {
         "/spcode/host-file-write",
         "/spcode/host-file-manage",
-        "/spcode/project-status",
-        "/spcode/project-load",  # 2026-07-28 — 静默加载项目 (POST)
-        "/spcode/git-worktrees",
         "/spcode/git-diff",
         "/spcode/git-diff/file",  # v2.32.0 渐进式加载(单文件按需 patch)
         "/spcode/git-diff/full",  # v2.32.0 渐进式加载(提交对话框全量)
@@ -158,15 +125,9 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/git-unstage",  # PR-4 (2026-06-24)
         "/spcode/git-commit",  # PR-5 (2026-06-24)
         "/spcode/file-browser",
-        "/spcode/home-directory",  # 2026-08-15 — 目录选择器起始目录
-        "/spcode/drives",  # 2026-08-15 — 目录选择器盘符枚举
         "/spcode/file-binary",  # 2026-07-22 — 原始字节流(供 BinaryPreview)
         "/spcode/file-restore",
         "/spcode/file-discard-hunk",  # v2.16.0 (2026-07-06)
-        "/spcode/git-worktree-add",  # v2.14.0 (2026-06-26) PR-B
-        "/spcode/git-worktree-remove",  # v2.14.0 (2026-06-26) PR-C
-        "/spcode/git-worktree-lock",  # v2.14.0 (2026-06-26) PR-D
-        "/spcode/git-worktree-unlock",  # v2.14.0 (2026-06-26) PR-D
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
         # ── v2.20 (2026-07-17) — POST /spcode/btw ──
         "/spcode/btw",  # v2.20 btw endpoint (顺便问问)
@@ -208,11 +169,9 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/git-tag-create",  # 2026-09-12 创建轻量 tag(提交对话框打 tag)
         "/spcode/git-squash",  # 2026-08-03
         # ── 2026-08-06 静默操作系列 ──
-        "/spcode/project-unload",
         "/spcode/codegraph-set",
         "/spcode/operation-progress",
         # ── 2026-08-20 / 2026-08-21 ──
-        "/spcode/worktree-activate",
         "/spcode/git-stash",
         "/spcode/git-stash-pop",
         "/spcode/git-stash-drop",
@@ -227,34 +186,12 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/codegraph-init",
     }
     # Methods sanity:
-    # 24 base: 10 GET + 12 POST + 1 PATCH + 1 DELETE = 24 entries
-    #   docs 是 POST/PATCH/DELETE 三方法(同一路径)
-    # v2.17.0 +1 GET (git-branches) + 5 POST = 6 entries
-    # 30 entries total: 11 GET + 17 POST + 1 PATCH + 1 DELETE
-    # + file-binary (GET) + file-rename (POST) + file-remove (POST)
-    # + git-stats (GET) + file-write (POST) + vivado-status (GET)
-    #                  +6 POST (git-merge / git-cherry-pick / git-conflict-status
-    #                           / git-conflict-resolve / git-conflict-continue
-    #                           / git-conflict-abort)
-    # 2026-07-28: +1 POST (project-load 静默加载项目)
-    # 2026-08-03: +1 POST (git-squash);2026-08-06 对账补登 conflict 系列(此前漏记)
-    # 2026-08-06: +2 POST (project-unload / codegraph-set) +1 GET (operation-progress)
-    # 50 entries total: 17 GET + 31 POST + 1 PATCH + 1 DELETE
-    # 2026-08-16: +1 GET (git-remotes) +1 POST (git-remote-remove)
-    # 2026-09-01: +6 终端端点 (4 POST + 2 GET)
-    # 2026-09-08: +1 POST (codegraph-init)
-    # 2026-09-09: +1 POST (git-reset)
-    # 2026-09-12: +1 POST (git-tag-create)
-    # 2026-09-14: +1 POST (file-remove/restore 回收站恢复,be03cc7)
-    # 2026-10-06: +1 GET (git-file-diff 任意两版本单文件比较,v2.30.0)
-    # 2026-10-06: +1 POST (git-file-export 历史版本导出,v2.31.0)
-    # v2.35.0: 79 route entries total: 25 GET + 52 POST + 1 PATCH + 1 DELETE
     methods = [m for entry in ROUTES for m in entry[1]]
     assert (
-        methods.count("GET") == 25
+        methods.count("GET") == 21
     )  # +git-diff/file +git-diff/full (渐进式加载,v2.32.0)
     assert (
-        methods.count("POST") == 52
+        methods.count("POST") == 45
     )  # +terminal 4 +codegraph-init +git-reset +git-tag-create +file-remove/restore +git-file-export
     assert methods.count("PATCH") == 1
     assert methods.count("DELETE") == 1
@@ -560,26 +497,10 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 # === register_webapi_routes ===========================================
 
 
-def test_register_webapi_routes_calls_context_fifty_three_times() -> None:
-    """``register_webapi_routes`` must call ``register_web_api`` once per route.
-
-    (历史计数链略,见 ROUTES 表注释)
-    2026-07-28: +1 POST (project-load 静默加载项目) → 46
-    2026-08-03: +1 POST (git-squash) → 47(此前漏记 conflict 系列,对账后 47)
-    2026-08-06: +2 POST (project-unload / codegraph-set) +1 GET (operation-progress) → 50
-    2026-08-15: +1 GET (home-directory) → 57
-    2026-08-15: +1 GET (drives) → 58
-    2026-08-16: +1 GET (git-remotes) +1 POST (git-remote-remove) → 60
-    2026-09-01: +6 终端端点 → 71
-    2026-09-08: +1 POST (codegraph-init) → 72
-    2026-09-09: +1 POST (git-reset) → 73
-    2026-09-12: +1 POST (git-tag-create) → 74
-    2026-09-14: +1 POST (file-remove/restore 回收站恢复) → 75
-    v2.35.0: -2 routes (GET/POST /spcode/plan-mode 迁移到核心 /mode) → 79
-    """
+def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 79
+    assert plugin.context.register_web_api.call_count == 68
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -596,228 +517,8 @@ def test_register_webapi_routes_continues_on_failure() -> None:
 
     plugin.context.register_web_api.side_effect = _maybe_fail
 
-    # Should not raise; should attempt all 79 routes
-    # (含 2026-08-12 新增的 git-pull / git-push / git-remote-set-url /
-    # code-check / code-format;2026-08-13 git-commit-amend;2026-08-15
-    # home-directory / drives;2026-08-16 git-remotes / git-remote-remove;
-    # 2026-09-01 terminal 6 端点;2026-09-08 codegraph-init;2026-09-09
-    # git-reset;2026-09-12 git-tag-create;2026-09-14 file-remove/restore)。
     register_webapi_routes(plugin)
-    assert call_count == 79
-
-
-# ─── PR-B (v2.14.0, 2026-06-26) ────────────────────────────────────
-
-
-def test_git_worktree_add_route_registered() -> None:
-    """git_worktree_add 应在 ROUTES 表中注册 (PR-B ADD endpoint)。"""
-    routes = [r[0] for r in ROUTES]
-    assert "/spcode/git-worktree-add" in routes
-
-
-def test_handlers_dict_has_add_entry() -> None:
-    """HANDLERS 表应包含 handle_post_git_worktree_add。"""
-    assert "handle_post_git_worktree_add" in HANDLERS
-
-
-# ─── PR-C (v2.14.0, 2026-06-26) ────────────────────────────────────
-
-
-def test_git_worktree_remove_route_registered() -> None:
-    """git_worktree_remove 应在 ROUTES 表中注册 (PR-C REMOVE endpoint)。"""
-    routes = [r[0] for r in ROUTES]
-    assert "/spcode/git-worktree-remove" in routes
-
-
-def test_handlers_dict_has_remove_entry() -> None:
-    """HANDLERS 表应包含 handle_post_git_worktree_remove。"""
-    assert "handle_post_git_worktree_remove" in HANDLERS
-
-
-# ─── PR-D (v2.14.0, 2026-06-26) ────────────────────────────────────
-
-
-def test_git_worktree_lock_route_registered() -> None:
-    """git_worktree_lock 应在 ROUTES 表中注册 (PR-D LOCK endpoint)。"""
-    routes = [r[0] for r in ROUTES]
-    assert "/spcode/git-worktree-lock" in routes
-
-
-def test_git_worktree_unlock_route_registered() -> None:
-    """git_worktree_unlock 应在 ROUTES 表中注册 (PR-D UNLOCK endpoint)。"""
-    routes = [r[0] for r in ROUTES]
-    assert "/spcode/git-worktree-unlock" in routes
-
-
-def test_handlers_dict_has_lock_entry() -> None:
-    """HANDLERS 表应包含 handle_post_git_worktree_lock。"""
-    assert "handle_post_git_worktree_lock" in HANDLERS
-
-
-def test_handlers_dict_has_unlock_entry() -> None:
-    """HANDLERS 表应包含 handle_post_git_worktree_unlock。"""
-    assert "handle_post_git_worktree_unlock" in HANDLERS
-
-
-# ── PR-B ADD endpoint _wrap integration (Task 2.3 — E2E 收尾) ──────
-
-
-@pytest.mark.asyncio
-async def test_add_full_e2e_cycle(tmp_path):
-    """E2E:从 0 创建 primary → ADD worktree → 验证目录/branch/HEAD 真实存在。
-
-    这是 PR-B 端到端冒烟(模拟 dashboard 的 '新建 worktree' 流程):
-      1. 在 tmp_path 创建 primary git repo + 1 commit
-      2. 通过 handler 调 ADD -b feat → 真实 git worktree add
-      3. 验证:
-         - 返回 success
-         - worktree 目录真实存在
-         - new branch 在 git branch list 中
-         - HEAD 指向该 branch
-         - GET worktrees(模拟前端刷新)能列出新增
-    """
-    import subprocess
-    from unittest.mock import MagicMock
-    from tools.webapi.git_worktree_add import handle as add_handle
-    from tools.webapi.git_worktrees import handle as list_handle
-
-    primary = tmp_path / "primary"
-    primary.mkdir()
-    subprocess.run(
-        ["git", "init", "-b", "main", str(primary)],
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["git", "-C", str(primary), "config", "user.email", "t@t.com"],
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["git", "-C", str(primary), "config", "user.name", "T"],
-        check=True,
-        capture_output=True,
-    )
-    (primary / "README.md").write_text("# Test repo\n")
-    subprocess.run(
-        ["git", "-C", str(primary), "add", "."], check=True, capture_output=True
-    )
-    subprocess.run(
-        ["git", "-C", str(primary), "commit", "-m", "init"],
-        check=True,
-        capture_output=True,
-    )
-
-    # 模拟 plugin state
-    plugin = MagicMock()
-    plugin._config = {
-        "agentsmd_enabled": True,
-        "codegraph_enabled": True,
-        "file_remove_blacklist": None,
-    }
-    plugin._git_binary.return_value = "git"
-    plugin.get_loaded_project.return_value = {
-        "directory": str(primary),
-        "loaded_at": 0.0,
-    }
-
-    target = str(tmp_path / "wt-feat")
-    body = {"path": target, "branch": "feat", "create": True}
-
-    # 1. ADD
-    result = await add_handle(
-        plugin,
-        umo="e2e:umo",
-        worktree=None,
-        body=body,
-    )
-    assert result["data"]["reason"] is None, result["data"]["stderr"]
-    assert result["data"]["loaded"] is True
-
-    # 2. 验证文件系统层
-    assert (tmp_path / "wt-feat").is_dir()
-    assert (tmp_path / "wt-feat" / "README.md").is_file()
-
-    # 3. 验证 git 层
-    branch_list = subprocess.run(
-        ["git", "-C", str(primary), "branch", "--list", "feat"],
-        capture_output=True,
-        text=True,
-    ).stdout
-    assert "feat" in branch_list, f"branch not created: {branch_list!r}"
-
-    # 4. GET worktrees 端到端(需要 populate tools.project.state)
-    from tools.project import state as _proj_state
-
-    _proj_state.reset()
-    _proj_state.put("e2e:umo", {"directory": str(primary), "loaded_at": 100.0})
-
-    list_result = await list_handle(plugin)
-    _proj_state.reset()  # cleanup
-    assert list_result["data"]["loaded"] is True
-    worktree_paths = [wt["path"] for wt in list_result["data"]["worktrees"]]
-    assert any(
-        os.path.normpath(p) == os.path.normpath(target) for p in worktree_paths
-    ), f"new worktree not in list: {worktree_paths}"
-
-
-@pytest.mark.asyncio
-async def test_wrap_post_to_git_worktree_add_passes_body(
-    monkeypatch,
-    tmp_path,
-) -> None:
-    """E2E:POST /spcode/git-worktree-add → _wrap 把 body 透传给 handler。
-
-    验证 _wrap 适配器对新增的 git-worktree-add 端点正确工作:
-    framework 调用 view() (无位置参数),_wrap 从 web.request.json() 读 body
-    并透传给 handler.handle(plugin, body=...)。
-    """
-    from astrbot.api import web
-    from tests.conftest import make_web_request_mock
-    from tools.webapi import _wrap, HANDLERS
-
-    captured: dict = {}
-
-    real_handle = HANDLERS["handle_post_git_worktree_add"]
-
-    async def stub_handle(plugin, *, body=None, umo=None, worktree=None):  # type: ignore[no-untyped-def]
-        captured["body"] = body
-        captured["umo"] = umo
-        # 用 minimum 字段触发 path_unsafe(快速失败,无需真实 git)
-        return {"status": "ok", "data": {"reason": "path_unsafe"}}
-
-    # Patch the handler
-    monkeypatch.setattr(
-        "tools.webapi.git_worktree_add.handle",
-        stub_handle,
-    )
-
-    payload = {
-        "path": str(tmp_path / "x"),
-        "branch": "feat",
-        "umo": "abc:1",
-    }
-
-    async def _json(default=None):  # type: ignore[no-untyped-def]
-        return payload
-
-    mock_req = make_web_request_mock()
-    mock_req.method = "POST"
-    mock_req.json = _json
-    monkeypatch.setattr(web, "request", mock_req)
-
-    # Use a MagicMock plugin (the stub handle ignores it)
-    view = _wrap(stub_handle, plugin=None)
-    await view()
-
-    assert captured["body"] == payload
-    assert captured["umo"] == "abc:1"
-    # Sanity: real handler should be async-callable with a real plugin mock
-    import inspect
-
-    sig = inspect.signature(real_handle)
-    assert "plugin" in sig.parameters
-    assert "body" in sig.parameters
+    assert call_count == 68
 
 
 @pytest.mark.asyncio

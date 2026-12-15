@@ -9,8 +9,6 @@
 - ``_stats`` / ``record()`` — 工具调用统计(供 dashboard 调试)
 - ``MAX_GIT_DIFF_BYTES`` / ``_GIT_DIFF_ENCODING`` — git-diff 端点常量
 - ``make_git_diff_empty_envelope()`` — git-diff 失败路径响应骨架
-- ``make_git_worktrees_empty_envelope()`` — git-worktrees 失败路径响应骨架
-- ``_PROJECT_GUIDANCE_MARKER`` / ``_PROJECT_CODEGRAPH_GUIDANCE`` — /project 指引
 - ``_FILE_REMOVE_GUIDANCE_MARKER`` / ``_FILE_REMOVE_GUIDANCE`` — file_remove 优先使用指引
 
 Author: elecvoid243
@@ -44,7 +42,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "codegraph_enabled": True,  # 是否启用 codegraph MCP 集成
     "codegraph_install_dir": "",  # 留空依次查 tc_memory standalone 和 AstrBot external_tools
     "codegraph_project": "",  # codegraph daemon 默认操作的工程根目录
-    "agentsmd_enabled": True,  # 是否启用 AGENTS.md 管理
     "allowed_ids": "",  # 逗号分隔额外允许的用户 ID
     "enabled_tools": [],  # 启用的工具名列表;空 = 全部禁用(安全默认)
     "file_remove_blacklist": [],  # file_remove 用户自定义黑名单:绝对路径前缀列表
@@ -123,29 +120,6 @@ def make_git_diff_empty_envelope(
     }
 
 
-# ── /project 命令注入文本常量(v2.7) ─────────────────────
-#
-# 注入到 system_prompt 的防重复 marker。
-# 与 _agentsmd_mod.INJECTION_MARKER 同等用途——同一请求多次走钩子时不重复追加。
-
-
-_PROJECT_GUIDANCE_MARKER: str = "# Use Codegraph"
-
-
-# /project load 后注入到 system_prompt 末尾的指引。
-# 设计目标:让 LLM 优先使用 codegraph 工具而非 astrbot_file_grep_tool,
-# 提升代码搜索/分析的效率与准确性(已建好语义索引,无需 grep 全文本)。
-# v2.24.1 (2026-08-15): codegraph >= 1.5 默认仅暴露 codegraph_explore,
-# 指引同步从 codegraph_* 泛称收紧(与 _guidance_text.PROJECT_CODEGRAPH_GUIDANCE 一致)。
-_PROJECT_CODEGRAPH_GUIDANCE: str = f"""
-{_PROJECT_GUIDANCE_MARKER}
-A codegraph project is loaded. When dealing with the code for this project:
-- Priority use the `codegraph_explore` tool for code lookup, call chain analysis, and symbol localization.
-- Always explicitly pass the `projectPath` argument in every `codegraph_explore` call.
-- When the codegraph tool is unavailable or when viewing non code index files (e.g. configurations, logs), return to a generic lookup tool like `astrbot_file_grep_tool`
-"""
-
-
 # astrbot_file_remove_tool 启用时注入到 system_prompt 末尾的指引。
 # 设计目标:让 LLM 优先使用 file_remove 工具(自带路径安全 + 回收站)而非绕过。
 # 无 session state 依赖——只靠 self._tool_names 作为 gate。
@@ -155,29 +129,3 @@ _FILE_REMOVE_GUIDANCE: str = f"""
 {_FILE_REMOVE_GUIDANCE_MARKER}
 Priority use 'astrbot_file_remove' for file or directory deletion. DO NOT use shell commands (such as' rm '/' del ') or Python calls to bypass it.
 """
-
-
-def make_git_worktrees_empty_envelope(
-    *,
-    umo: str | None = None,
-    directory: str | None = None,
-    reason: str,
-    stderr: str = "",
-    elapsed_ms: int = 0,
-) -> dict:
-    """构造 ``/spcode/git-worktrees`` 未载入 / 失败路径的响应骨架。
-
-    Spec: docs/superpowers/specs/2026-06-18-git-worktree-switcher-design.md §2.2
-    """
-    return {
-        "status": "ok",
-        "data": {
-            "loaded": False,
-            "directory": directory,
-            "umo": umo,
-            "worktrees": None,
-            "reason": reason,
-            "stderr": stderr,
-            "elapsed_ms": elapsed_ms,
-        },
-    }

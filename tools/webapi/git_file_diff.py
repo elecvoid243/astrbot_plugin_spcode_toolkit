@@ -181,9 +181,11 @@ async def handle(
     # ── 4.5 ETag:基于**解析后**的 from_sha/to_sha 计算(分支漂移在下次解析时
     # 自然反映;若基于原始输入,分支移动后 If-None-Match 会返回陈旧 304)。
     # 仅当 from/to 原始输入均为完整 40-hex SHA 时结果才天然不可变 → immutable。
-    etag = 'W/"' + hashlib.sha1(
-        f"{from_sha}|{to_sha}|{target_path}|v1".encode()
-    ).hexdigest() + '"'
+    etag = (
+        'W/"'
+        + hashlib.sha1(f"{from_sha}|{to_sha}|{target_path}|v1".encode()).hexdigest()
+        + '"'
+    )
     cache_headers = _common_cache_headers(etag)
     if _is_full_sha(from_ref) and _is_full_sha(to_ref):
         cache_headers["Cache-Control"] = "private, immutable"
@@ -196,7 +198,7 @@ async def handle(
     # WHY 不加 pathspec: rename 检测与 pathspec 过滤的交互有版本差异,
     # 全量输出后自行匹配(新路径或旧路径命中皆可)行为最稳定。
     ns = await _run_git_async(
-        git_prefix + ["diff", "--name-status", from_sha, to_sha],
+        git_prefix + ["diff", "--relative", "--name-status", from_sha, to_sha],
         encoding="utf-8",
     )
     if not ns["ok"]:
@@ -240,7 +242,7 @@ async def handle(
         # rename 时 pathspec 同时给旧/新路径,确保 diff 不丢
         pathspec = [old_path, target_path] if old_path else [target_path]
         dp = await _run_git_async(
-            git_prefix + ["diff", from_sha, to_sha, "--", *pathspec],
+            git_prefix + ["diff", "--relative", from_sha, to_sha, "--", *pathspec],
             encoding="utf-8",
         )
         if not dp["ok"]:
@@ -277,7 +279,7 @@ async def handle(
     if status != "added":
         blob_path = old_path or target_path
         show = await _run_git_async_bytes(
-            git_prefix + ["show", f"{from_sha}:{blob_path}"],
+            git_prefix + ["show", f"{from_sha}:./{blob_path}"],
         )
         if not show["ok"]:
             return _make_envelope(
@@ -305,9 +307,7 @@ async def handle(
     # patch 文本二进制信号:added(无 base blob 可探)与 text→binary 的
     # modified(base 是纯文本,NUL 探测不到)都只能靠这个信号。
     # 注意 patch 以 "diff --git" 头开头,信号行在头部之后。
-    if any(
-        pline.startswith("Binary files") for pline in patch_text.splitlines()
-    ):
+    if any(pline.startswith("Binary files") for pline in patch_text.splitlines()):
         is_binary = True
     if is_binary:
         patch_text_out: str | None = None

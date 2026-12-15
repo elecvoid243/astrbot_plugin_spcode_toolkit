@@ -15,7 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from tests.conftest import _make_plugin, make_web_request_mock
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_log as _gl
 
 
@@ -91,7 +91,7 @@ async def test_git_log_smoke_e2e(monkeypatch, tmp_path: Path, capsys):
     plugin = _make_plugin()
     """E2E:含 5 commit + 1 merge 的仓库,handler 返回值人类可读。"""
     merge_sha, feat_sha = _init_smoke_repo(tmp_path)
-    _proj_state.put("u:smoke", {"directory": str(tmp_path), "loaded_at": 0})
+    workspaces.select("u:smoke", str(tmp_path))
 
     from astrbot.api import web
 

@@ -186,7 +186,7 @@ async def handle(
             "--",
         ] + list(files)
     else:
-        # all=true → reset 整个 index(从 staged 回到 unstaged)
+        # Unstage only this project, including when it is a subdirectory.
         args = [
             git_bin,
             "-C",
@@ -196,6 +196,8 @@ async def handle(
             "reset",
             "HEAD",
             "--quiet",
+            "--",
+            ".",
         ]
 
     result = await _run_git_async(args, encoding="utf-8")

@@ -85,7 +85,9 @@ class TestRebuildFileFromHunks:
         from tools.webapi._helpers import ConflictHunk
         from tools.webapi.git_conflict_resolve import _rebuild_file_from_hunks
 
-        content = "<<<<<<< HEAD\nours\n||||||| base\nbaseval\n=======\ntheirs\n>>>>>>> dev\n"
+        content = (
+            "<<<<<<< HEAD\nours\n||||||| base\nbaseval\n=======\ntheirs\n>>>>>>> dev\n"
+        )
         lines = content.split("\n")
         hunks = [
             ConflictHunk(
@@ -105,9 +107,8 @@ class TestRebuildFileFromHunks:
 
 def _make_plugin():
     plugin = MagicMock()
-    plugin._config = {"agentsmd_enabled": True, "codegraph_enabled": True}
+    plugin._config = {"codegraph_enabled": True}
     plugin._git_binary.return_value = "git"
-    plugin.get_loaded_project.return_value = {"directory": "/repo"}
     return plugin
 
 

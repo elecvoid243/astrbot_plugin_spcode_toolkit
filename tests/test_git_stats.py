@@ -10,7 +10,6 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +28,7 @@ if str(_PROJECT_PARENT) not in sys.path:
 if str(_PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(_PROJECT_DIR))
 
-from tools.project import state as _proj_state  # noqa: E402
+from tests import workspaces  # noqa: E402
 from tools.webapi import git_stats as _gs  # noqa: E402
 
 
@@ -63,7 +62,7 @@ def _commit(path: Path, files: dict[str, str], date: str, message: str = "c") ->
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": str(directory), "loaded_at": time.time()})
+    workspaces.select(umo, str(directory))
 
 
 async def _call_with_query(
@@ -400,17 +399,13 @@ async def test_stats_chinese_tag_ref_returns_latin1_safe_etag(
     ``'latin-1' codec can't encode ...`` → dashboard 500。
     """
     _init_git_repo(tmp_path)
-    _commit(
-        tmp_path, {"a.txt": "v1"}, "2026-09-10T10:00:00+08:00", "中文统计提交"
-    )
+    _commit(tmp_path, {"a.txt": "v1"}, "2026-09-10T10:00:00+08:00", "中文统计提交")
     _git(tmp_path, "tag", "v1.0-中文修复")
     _load_project(plugin, "test:umo", str(tmp_path))
     _gs._STATS_ETAG_CACHE.clear()
     monkeypatch.setattr(_gs, "_STATS_ETAG_TTL", 0.0)
 
-    result = await _call_with_query(
-        monkeypatch, plugin, query={"ref": "v1.0-中文修复"}
-    )
+    result = await _call_with_query(monkeypatch, plugin, query={"ref": "v1.0-中文修复"})
     data = result["data"]
     assert result.status_code == 200
     assert data["loaded"] is True, f"expected success, got: {data}"

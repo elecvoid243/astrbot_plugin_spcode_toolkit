@@ -139,7 +139,7 @@ async def handle(
     git_prefix = [git_bin, "-C", directory, "-c", "color.ui=never"]
 
     # Resolve the index to an immutable blob so staging during the read cannot mix revisions.
-    revision = f":{target_path}" if ref == ":index" else f"{ref}^{{commit}}"
+    revision = f":./{target_path}" if ref == ":index" else f"{ref}^{{commit}}"
     resolve = await _run_git_async(
         git_prefix + ["rev-parse", "--verify", "--end-of-options", revision],
         encoding="utf-8",
@@ -174,7 +174,7 @@ async def handle(
     resolved_sha = resolve["stdout"]
 
     # Byte reads preserve meaningful trailing blank lines and exact blob contents.
-    blob = resolved_sha if ref == ":index" else f"{resolved_sha}:{target_path}"
+    blob = resolved_sha if ref == ":index" else f"{resolved_sha}:./{target_path}"
     show = await _run_git_async_bytes(
         git_prefix + ["show", blob],
     )

@@ -19,10 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path  # noqa: F401  # used by handle() in Tasks 4
 from typing import TYPE_CHECKING, Any
 
-from .._helpers import (  # noqa: F401  # used by handle() in Task 4
-    _validate_worktree_param,
-)
 from ._helpers import (
+    _working_directory,
     X_TRULY_STAGED,  # noqa: F401  # used by handle() in Task 5
     Y_WORKTREE,  # noqa: F401  # used by handle() in Task 5
     ReasonCode,
@@ -276,64 +274,17 @@ async def handle(
     umo_raw = body.get("umo")
     umo = umo_raw if isinstance(umo_raw, str) and umo_raw.strip() else None
     wt_raw = body.get("worktree")
-    worktree_param = wt_raw if isinstance(wt_raw, str) else None  # noqa: F841  # consumed in Task 4 (_validate_worktree_param)
+    worktree_param = wt_raw if isinstance(wt_raw, str) else None
 
-    # Step 5: feature flag
-    if not (
-        plugin._config.get("agentsmd_enabled", True)
-        and plugin._config.get("codegraph_enabled", True)
-    ):
+    directory, reason = await _working_directory(umo, worktree_param)
+    if reason:
         return _make_file_discard_hunk_empty_envelope(
-            file=file,
             umo=umo,
+            file=file,
             patch_sha=patch_sha,
-            reason=ReasonCode.FEATURE_DISABLED,
+            reason=reason,
             elapsed_ms=_elapsed(),
         )
-
-    # Step 6: umo 解析 + 最近载入回退
-    from ..project import state as _proj_state
-
-    if umo:
-        info = plugin.get_loaded_project(umo)
-    else:
-        all_items = _proj_state.items()
-        if not all_items:
-            info = None
-        else:
-            _, info = max(
-                all_items.items(),
-                key=lambda kv: kv[1].get("loaded_at", 0),
-            )
-    if info is None:
-        return _make_file_discard_hunk_empty_envelope(
-            file=file,
-            umo=umo,
-            patch_sha=patch_sha,
-            reason=ReasonCode.NO_PROJECT_LOADED,
-            elapsed_ms=_elapsed(),
-        )
-    directory = info.get("directory", "")
-
-    # Step 7: worktree 6 步防御
-    if worktree_param is not None and worktree_param.strip():
-        validated_wt, wt_err = _validate_worktree_param(
-            plugin._git_binary(), directory, worktree_param
-        )
-        if wt_err is not None:
-            logger.warning(
-                f"[file-discard-hunk] rejected worktree={worktree_param!r} "
-                f"(loaded={directory!r})"
-            )
-            return _make_file_discard_hunk_empty_envelope(
-                file=file,
-                umo=umo,
-                directory=directory,
-                patch_sha=patch_sha,
-                reason=wt_err,
-                elapsed_ms=_elapsed(),
-            )
-        directory = validated_wt
 
     # Step 8: 目录存在性
     if not Path(directory).is_dir():

@@ -7,12 +7,11 @@ Spec: docs/superpowers/specs/2026-06-23-git-stage-untage-commit-log-design.md §
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_stage as _gs
 
 from tests.conftest import _make_plugin
@@ -35,7 +34,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 def _stage(
@@ -186,18 +185,10 @@ async def test_stage_path_dot_git_rejected(plugin, tmp_path: Path):
 
 async def test_stage_no_project_loaded(plugin):
     """state 空 → no_project_loaded。"""
-    _proj_state.reset()
+    workspaces.reset()
     result = await _stage(plugin, {"files": ["a.py"]})
     assert result["data"]["staged"] is False
     assert result["data"]["reason"] == "no_project_loaded"
-
-
-async def test_stage_feature_disabled(plugin, tmp_path: Path):
-    """feature flag false → feature_disabled。"""
-    plugin._config["agentsmd_enabled"] = False
-    result = await _stage(plugin, {"files": ["a.py"]})
-    assert result["data"]["staged"] is False
-    assert result["data"]["reason"] == "feature_disabled"
 
 
 async def test_stage_not_a_git_repo(plugin, tmp_path: Path):

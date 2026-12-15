@@ -1,6 +1,4 @@
-"""_path_safety — 统一路径安全校验(v2.4 合并自 agentsmd)。
-
-为 agentsmd 的 /agentsmd init|load 命令提供轻量级安全检查。
+"""Guard filesystem paths supplied to SPCode tools.
 `/codegraph init|uninit|set` 沿用 _codegraph_mcp.resolve_project_path(更复杂:
 含 `..` 检测、目录存在性检查、shell_meta 检查);不复用本模块。
 

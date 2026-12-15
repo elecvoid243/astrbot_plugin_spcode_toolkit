@@ -221,9 +221,7 @@ class CodegraphManager:
                 f"重启 AstrBot 后生效)"
             )
 
-    async def set_project_silent(
-        self, event: AstrMessageEvent, directory: str
-    ) -> dict:
+    async def set_project_silent(self, event: AstrMessageEvent, directory: str) -> dict:
         """``/codegraph set`` 的静默变体,供 webapi 端点调用(2026-08-06 引入)。
 
         迭代 :meth:`set_project` 收集全部 yield,不回传聊天框。每条消息
@@ -256,9 +254,7 @@ class CodegraphManager:
             "directory": directory,
             "substep_messages": list(messages),
             "reason": reason,
-            "mcp_restarted": any(
-                m.startswith("✅ codegraph 已切换") for m in messages
-            ),
+            "mcp_restarted": any(m.startswith("✅ codegraph 已切换") for m in messages),
         }
 
     async def init_silent(self, event: AstrMessageEvent, directory: str) -> dict:
@@ -330,7 +326,6 @@ class CodegraphManager:
         5. 退出码处理 + 错误消息分类
         """
         # 1. 路径校验
-        #    v2.9: init 时要求目录下至少存在一个代码文件(对齐 /agentsmd init);
         #    uninit 故意跳过此检查(允许对空目录 uninit,语义上无害)。
         target = resolve_project_path(
             directory,
@@ -388,9 +383,7 @@ class CodegraphManager:
                 cmd_args.append("--force")
 
             try:
-                returncode, err = await _run_codegraph_cli(
-                    cli_launcher, cmd_args, 300
-                )
+                returncode, err = await _run_codegraph_cli(cli_launcher, cmd_args, 300)
             except FileNotFoundError as e:
                 yield event.plain_result(f"❌ 启动 codegraph 失败: {e}")
                 return
@@ -418,8 +411,10 @@ class CodegraphManager:
                 return
 
             err_lower = err.lower()
-            if init and not existing_index and (
-                "already initialized" in err_lower or "exists" in err_lower
+            if (
+                init
+                and not existing_index
+                and ("already initialized" in err_lower or "exists" in err_lower)
             ):
                 # WHY 兜底到 sync 而非 --force: 预检与子进程之间可能有竞态
                 # (别的进程刚建完索引),或 CLI 版本不同把"已初始化"当错误;

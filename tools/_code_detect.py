@@ -1,21 +1,4 @@
-"""_code_detect — 代码项目目录检测(v2.9 抽出共享模块)。
-
-WHY: /agentsmd init|load 和 /codegraph init 都要求目标目录下至少存在一个
-代码文件。检测逻辑(后缀白名单 + 跳过垃圾目录 + 隐藏目录)最初实现在
-tools/agentsmd.py,但 codegraph 在架构上是 agentsmd 的对等模块,
-不应反向依赖 agentsmd。故把检测函数抽到本内部模块,两边都用。
-
-提供:
-- _SKIP_DIRS: 目录扫描时跳过的常见垃圾目录(node_modules / __pycache__ / ...)
-- CODE_FILE_EXTENSIONS: 代码文件后缀白名单(覆盖主流编程语言)
-- has_code_files(dir_path) -> bool: 递归扫描 dir_path,返回是否含代码文件
-
-调用方:
-- tools/agentsmd.py: import _SKIP_DIRS(给 scan_project_context 用),
-                     重导出 CODE_FILE_EXTENSIONS / has_code_files 保持向后兼容
-- tools/_codegraph_mcp.py: 通过 require_code_files 参数间接调用 has_code_files
-- main.py: handlers 通过 _agentsmd_mod.has_code_files / resolve_project_path 调用
-"""
+"""Detect source files before a CodeGraph initialization."""
 
 from __future__ import annotations
 
@@ -160,7 +143,6 @@ def has_code_files(dir_path: Path) -> bool:
     - 无扩展名的文件(README / Makefile / LICENSE)不算
     - 目录不存在或路径指向文件而非目录 → 返回 False,不抛异常
 
-    该函数是 /agentsmd init|load 和 /codegraph init 的前置守卫之一;
     返回 False 时上层 handler 应直接 yield 错误消息并 return。
     """
     try:

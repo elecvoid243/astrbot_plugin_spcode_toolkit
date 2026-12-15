@@ -14,7 +14,8 @@ from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_context import AstrAgentContext
 
-from ._common import record_and_run
+from .._helpers import err_json
+from ._common import record_and_run, tool_path
 
 
 @dataclass
@@ -28,15 +29,13 @@ class CodeCrapTool(FunctionTool):
         "from LCOV); .c/.cpp/.cc/.cxx/.h/.hpp/.hxx/.hh -> lizard (line "
         "coverage from LCOV). Both return the same schema: per-function "
         "name/lines/cc/coverage/crap/risk/suggestion sorted worst-first, "
-        "plus a summary. Coverage is OPTIONAL: pass `lcov` = absolute path to "
+        "plus a summary. Coverage is OPTIONAL: pass `lcov` = path to "
         "an LCOV file (pytest --cov --cov-report=lcov for Python, gcovr "
         "--lcov / lcov for C/C++). Without it, coverage=null and crap is the "
         "WORST-CASE value (coverage assumed 0%) - run tests and pass lcov "
         "for real scores. NOTE: CC counting conventions differ between the "
         "two engines; do NOT compare scores across languages. Read-only, "
-        "safe in read-only mode. IMPORTANT: `filepath` MUST be an absolute path "
-        "(e.g. `F:/repo/src/main.py`); relative paths resolve against the "
-        "AstrBot root directory and will likely fail."
+        "safe in read-only mode. Relative paths use the current working directory."
     )
     parameters: dict = field(
         default_factory=lambda: {
@@ -45,8 +44,7 @@ class CodeCrapTool(FunctionTool):
                 "filepath": {
                     "type": "string",
                     "description": (
-                        "ABSOLUTE path to the source file (MUST be absolute, "
-                        "e.g. `F:/repo/src/main.py`). Extension determines "
+                        "Source file path. Extension determines "
                         "the engine: .py -> crap4py; "
                         ".c/.cpp/.cc/.cxx/.h/.hpp/.hxx/.hh -> lizard."
                     ),
@@ -54,7 +52,7 @@ class CodeCrapTool(FunctionTool):
                 "lcov": {
                     "type": "string",
                     "description": (
-                        "Optional ABSOLUTE path to an LCOV coverage file. "
+                        "Optional path to an LCOV coverage file. "
                         "Python: pytest --cov --cov-branch --cov-report=lcov; "
                         "C/C++: gcovr --lcov (or lcov). Omit -> worst-case "
                         "scores (coverage assumed 0%)."
@@ -86,6 +84,13 @@ class CodeCrapTool(FunctionTool):
         **kwargs,
     ) -> ToolExecResult:
         from .. import code_crap
+
+        try:
+            filepath = await tool_path(context, filepath)
+            if lcov:
+                lcov = await tool_path(context, lcov)
+        except (OSError, ValueError) as exc:
+            return err_json(str(exc))
 
         threshold = (
             float(max_crap) if max_crap is not None else float(self.max_crap_threshold)

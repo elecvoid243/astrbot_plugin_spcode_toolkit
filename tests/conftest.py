@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import time as _time
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -76,9 +75,6 @@ collect_ignore_glob = [
 
 
 # ── 共享 autouse fixture ──────────────────────────────────
-# WHY: tools.project.state 是模块级单例,test 之间的状态会相互污染。
-# 每个 test 前 reset(),保证隔离。同理 tools.agentsmd.state。
-# PR-7 (2026-06-23): 新增 — 把 project/agentsmd state reset 收口到 conftest。
 import pytest  # noqa: E402
 
 
@@ -88,9 +84,13 @@ def _tool_implementation_context(
 ) -> None:
     """Legacy unit tests exercise implementations; runtime tests use the real seam."""
     implementation_tests = {
-        "test_code_format.py", "test_code_check_clang_format.py",
-        "test_code_check_config_overrides.py", "test_code_crap.py",
-        "test_file_remove.py", "test_host_file_manage.py",
+        "test_code_format.py",
+        "test_code_check_clang_format.py",
+        "test_code_check_config_overrides.py",
+        "test_code_crap.py",
+        "test_file_remove.py",
+        "test_host_file_manage.py",
+        "test_safe_host_management.py",
     }
     if request.node.path.name in implementation_tests:
         from tools import _tool_runtime
@@ -98,27 +98,20 @@ def _tool_implementation_context(
         monkeypatch.setattr(_tool_runtime, "_IN_WORKER", True)
         if request.node.path.name == "test_code_crap.py":
             # Pure-Python engines are unit-test dependencies, supplied by the bundle.
-            monkeypatch.syspath_prepend(str(_tool_runtime.runtime_root() / "python/Lib/site-packages"))
+            monkeypatch.syspath_prepend(
+                str(_tool_runtime.runtime_root() / "python/Lib/site-packages")
+            )
 
 
 @pytest.fixture(autouse=True)
 def _reset_module_state(monkeypatch: pytest.MonkeyPatch):
     """每个 test 前 reset 共享 module-level state(防相互污染)。"""
     # 惰性导入 — conftest 在 import 时机要早于 tools.*,直接 import 会触发
-    # 包级 ``from .xxx import`` 链,worktree 下 sys.path 还未就绪会报
-    # ImportError。改在 fixture 体内 import。
-    try:
-        from tools.project import state as _proj_state
+    from tests import workspaces
+    from tools.webapi import _helpers
 
-        _proj_state.reset()
-    except ImportError:
-        pass
-    try:
-        from tools.agentsmd import state as _ag_state
-
-        _ag_state.reset()
-    except ImportError:
-        pass
+    workspaces.reset()
+    monkeypatch.setattr(_helpers, "_request", workspaces)
     try:
         # plan/build 模式状态自 v3.x 起由核心 astrbot.core.tools.fs_access
         # 持有(进程级全局 per-umo dict)。每个 test 前重置,避免
@@ -217,33 +210,25 @@ def dirty_repo(existing_repo: Path) -> Path:
 
 @pytest.fixture
 def loaded_umo(existing_repo: Path) -> Generator[str, None, None]:
-    """Register existing_repo in project state as a loaded project."""
-    from tools.project import state as _state
+    """Select a real Git checkout for the verified request."""
+    from tests import workspaces
 
     umo = "test:git-branch:1"
-    _state.put(umo, {"directory": str(existing_repo), "loaded_at": _time.time()})
+    workspaces.select(umo, str(existing_repo))
     yield umo
-    _state.pop(umo)
+    workspaces.reset()
 
 
 def _make_plugin() -> Any:
     """Build a minimal SPCodeToolkit instance for unit testing.
 
     Bypasses __init__ (which would require a real star.Context) and sets up
-    the bare attributes the git-diff handler will touch. Matches the pattern
-    used by tests/test_project_subcommand.py.
+    the bare attributes the git-diff handler will touch.
 
-    v3.2: 从 test_git_diff.py 迁移到 conftest.py,供 test_file_browser.py 复用。
-    PR-7 (2026-06-23): 把 ``plugin.get_loaded_project`` 直接绑定到
-    ``tools.project.state.get``。生产 ``__init__`` 会设 ``self.project =
-    ProjectManager(self)``,但这里 ``__new__`` 绕过了 ``__init__``,所以
-    ``self.project`` 仍是类级 ``@filter.command_group`` 方法对象,
-    ``self.project.get_loaded_project(umo)`` 会 AttributeError。
-    直接绑方法跳过该断点,测试与生产语义等价。
     """
     # 惰性导入避免模块级循环(与 test_git_diff.py 原 import 行为一致)
     # NOTE(v2.17.0): standalone pytest 下 main.py 的全量导入链依赖 AstrBot
-    # 运行时(star.Star 基类、filter.command_group、project.command 等装饰器),
+    # 运行时(star.Star 基类、filter.command_group、codegraph.command 等装饰器),
     # 这些无法通过 stub 完全模拟。改为在本地创建最小 SPCodeToolkit 类。
     try:
         from astrbot_plugin_spcode_toolkit.main import SPCodeToolkit
@@ -254,28 +239,16 @@ def _make_plugin() -> Any:
 
             pass
 
-    from tools.project import state as _proj_state
-
     plugin = SPCodeToolkit.__new__(SPCodeToolkit)
     plugin.context = MagicMock()
-    # PR-7 (2026-06-23): 兼容老代码残留的 ``plugin._loaded_projects``
-    # 读取,实际生效走 state。
-    plugin._loaded_projects = {}
-    plugin._loaded_agents = {}
     plugin._codegraph_projects = {}
     # Permissive default config so feature-flag checks pass.
     plugin._config = {
-        "agentsmd_enabled": True,
-        # 2026-10-17: handler 读写此键;显式给出让 handler 用例可预测
-        "agentsmd_max_chars": 10000,
         "codegraph_enabled": True,
         "codegraph_project": "",
         "file_remove_blacklist": None,
         "git_path": "",
     }
-    # PR-7 (2026-06-23): 详见 docstring — 直接绑 state.get 替代
-    # ``self.project.get_loaded_project`` 链路。
-    plugin.get_loaded_project = _proj_state.get
     # v2.17.0: _git_binary() 从 config 读取 git_path,回退到 "git"
     plugin._git_binary = lambda: plugin._config.get("git_path") or "git"
     return plugin

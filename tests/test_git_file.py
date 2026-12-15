@@ -7,12 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_file as _gf
 
 from tests.conftest import _make_plugin, make_web_request_mock
@@ -59,7 +58,7 @@ def _init_git_repo_with_commits(
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 def _call_with_query(monkeypatch: pytest.MonkeyPatch, plugin: Any, **query: str) -> Any:
@@ -245,7 +244,9 @@ async def test_git_file_index_missing_file(
 ) -> None:
     _init_git_repo_with_commits(tmp_path, [("a.txt", "committed\n")])
     _load_project(plugin, "u:m", str(tmp_path))
-    result = await _call_with_query(monkeypatch, plugin, path="missing.txt", ref=":index")
+    result = await _call_with_query(
+        monkeypatch, plugin, path="missing.txt", ref=":index"
+    )
     assert result["data"]["loaded"] is False
     assert result["data"]["reason"] == "file_missing_at_ref"
 
@@ -326,20 +327,9 @@ async def test_git_file_missing_at_ref(
 async def test_git_file_no_project_loaded(
     monkeypatch: pytest.MonkeyPatch, plugin: Any
 ) -> None:
-    _proj_state.reset()
+    workspaces.reset()
     result = await _call_with_query(monkeypatch, plugin, path="README.md")
     assert result["data"]["reason"] == "no_project_loaded"
-
-
-async def test_git_file_feature_disabled(
-    monkeypatch: pytest.MonkeyPatch, plugin: Any, tmp_path: Path
-) -> None:
-    _init_git_repo_with_commits(tmp_path, [("README.md", "v1\n")])
-    _load_project(plugin, "u:m", str(tmp_path))
-    plugin._config["agentsmd_enabled"] = False
-
-    result = await _call_with_query(monkeypatch, plugin, path="README.md")
-    assert result["data"]["reason"] == "feature_disabled"
 
 
 async def test_git_file_not_a_git_repo(

@@ -4,6 +4,11 @@ spcode 工具箱的版本变更记录。格式参考 [Keep a Changelog](https://
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。本文件由 AstrBot Dashboard 插件页的
 「更新日志」按钮直接读取并渲染。
 
+## 未发布
+
+- 需要与 AstrBot 同步升级。项目管理、目录选择、工作树和开发规范迁至 AstrBot，移除插件的项目指令、整组 /agentsmd 及相关设置。
+- Git、文件操作和行内评论跟随会话工作目录。Web API 校验会话归属与工作树选择，拒绝过期的目录。详见 README 的工作区与升级说明。
+
 ## [v2.36.0] - 2026-11-22
 
 ### 新增

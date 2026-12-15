@@ -33,7 +33,7 @@ from astrbot.core.astr_agent_context import AstrAgentContext
 
 from .._helpers import err_json, run_sync
 from .._path_safety import is_path_safe
-from ._common import record_and_run
+from ._common import record_and_run, tool_path
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +48,7 @@ class CodeFormatTool(FunctionTool):
         "Supported extensions: .py (ruff format); "
         ".c/.cpp/.h/.hpp/.cc/.cxx/.hxx/.hh/.java/.js/.jsx/.mjs/.cjs/.cs "
         "(clang-format). Directory batches skip unsupported extensions. "
-        "IMPORTANT: `filepath` MUST be an absolute path (e.g. "
-        "`F:/repo/src/main.py`); relative paths are resolved against the "
-        "AstrBot root directory, NOT the agent workspace, and will likely "
-        "fail with 'file not found'."
+        "Relative paths use the current working directory."
     )
     parameters: dict = field(
         default_factory=lambda: {
@@ -60,11 +57,7 @@ class CodeFormatTool(FunctionTool):
                 "filepath": {
                     "type": "string",
                     "description": (
-                        "ABSOLUTE path of the source file or, when enabled, "
-                        "a source directory (MUST be absolute, "
-                        "e.g. `F:/repo/src/main.py`). Relative paths are "
-                        "resolved against the AstrBot root directory, not the "
-                        "agent workspace, and will likely fail. "
+                        "Source file or enabled directory, absolute or relative to the working directory. "
                         "Extension determines the formatter "
                         "(.py → ruff; other supported extensions → clang-format)."
                     ),
@@ -97,6 +90,11 @@ class CodeFormatTool(FunctionTool):
     ) -> ToolExecResult:
         from astrbot.core.tools import fs_access
 
+        try:
+            filepath = await tool_path(context, filepath)
+        except (OSError, ValueError) as exc:
+            return err_json(str(exc))
+
         from .. import code_format
 
         try:
@@ -109,8 +107,6 @@ class CodeFormatTool(FunctionTool):
                 return err_json(
                     "目录批量格式化未启用，请开启 code_format_directory_enabled"
                 )
-            if not target.is_absolute():
-                return err_json("目录批量格式化需要绝对路径")
             try:
                 target = await run_sync(target.resolve, strict=True)
             except (OSError, RuntimeError, ValueError) as exc:

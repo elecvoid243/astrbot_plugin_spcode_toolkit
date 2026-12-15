@@ -12,6 +12,7 @@ Author: elecvoid243, 2026-10-06 · v2.31.0
 from __future__ import annotations
 
 import logging
+import hashlib
 import time as _time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -137,9 +138,7 @@ async def handle(
     # ── path 4 步防御 ──
     _, path_err = _validate_repo_relative_file(target_path, Path(directory))
     if path_err is not None:
-        return _failure(
-            ReasonCode.PATH_UNSAFE, directory=directory, umo=effective_umo
-        )
+        return _failure(ReasonCode.PATH_UNSAFE, directory=directory, umo=effective_umo)
 
     git_bin = plugin._git_binary()  # type: ignore[attr-defined]
     git_prefix = [git_bin, "-C", directory, "-c", "color.ui=never"]
@@ -161,7 +160,7 @@ async def handle(
 
     # ── 读 blob(bytes 变体:二进制保真) ──
     show = await _run_git_async_bytes(
-        git_prefix + ["show", f"{resolved_sha}:{target_path}"],
+        git_prefix + ["show", f"{resolved_sha}:./{target_path}"],
     )
     if not show["ok"]:
         stderr_lower = (show.get("stderr", "") or show.get("error", "")).lower()
@@ -188,6 +187,18 @@ async def handle(
     # ── 写临时文件(<sha7>/<repo-relative path>,同目标覆盖) ──
     sha7 = resolved_sha[:7]
     export_root = _export_root()
+    from astrbot.api import web
+
+    try:
+        account = getattr(web.request, "account", None)
+    except RuntimeError:
+        account = None
+    if account is not None and isinstance(
+        getattr(account, "resource_owner", None), str
+    ):
+        export_root = (
+            export_root / hashlib.sha256(account.resource_owner.encode()).hexdigest()
+        )
     target = export_root / sha7 / Path(target_path)
     export_root_resolved = export_root.resolve()
     try:

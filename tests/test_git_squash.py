@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import _make_plugin  # noqa: F401
-from tools.project import state as _state
+from tests import workspaces
 from tools.webapi._helpers import ReasonCode
 from tools.webapi import git_squash
 
@@ -38,9 +38,9 @@ def squash_repo(tmp_path: Path):
             check=True,
         )
     umo = "test:git-squash:1"
-    _state.put(umo, {"directory": str(repo), "loaded_at": 1.0})
+    workspaces.select(umo, str(repo))
     yield repo, umo
-    _state.pop(umo)
+    workspaces.reset()
 
 
 def _shas(repo: Path) -> list[str]:

@@ -30,9 +30,8 @@ import pytest  # noqa: E402
 
 def _make_plugin():
     plugin = MagicMock()
-    plugin._config = {"agentsmd_enabled": True, "codegraph_enabled": True}
+    plugin._config = {"codegraph_enabled": True}
     plugin._git_binary.return_value = "git"
-    plugin.get_loaded_project.return_value = {"directory": "/repo"}
     return plugin
 
 

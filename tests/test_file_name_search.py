@@ -66,13 +66,12 @@ def mock_plugin(tmp_path: Path) -> MagicMock:
     plugin = MagicMock()
     plugin._git_binary.return_value = "git"
     plugin._config = {
-        "agentsmd_enabled": True,
         "codegraph_enabled": True,
     }
-    plugin.get_loaded_project.return_value = {
-        "directory": str(tmp_path),
-        "loaded_at": 1.0,
-    }
+    from tests import workspaces
+
+    workspaces.select("test:umo", str(tmp_path))
+    plugin.workspace = tmp_path
     return plugin
 
 
@@ -475,8 +474,9 @@ async def test_rg_files_generic_exception_returns_unavailable(mock_plugin):
 @pytest.mark.asyncio
 async def test_no_project_loaded_returns_no_project(mock_plugin):
     """No project loaded + umo=None → NO_PROJECT_LOADED; rg_files NOT called."""
-    # Don't pass umo so the preflight tries the state fallback (which the
-    # autouse conftest fixture reset to empty).
+    from tests import workspaces
+
+    workspaces.reset()
     with patch.object(file_name_search, "rg_files") as m:
         result = await file_name_search.handle(
             mock_plugin, umo=None, body={"pattern": "auth"}

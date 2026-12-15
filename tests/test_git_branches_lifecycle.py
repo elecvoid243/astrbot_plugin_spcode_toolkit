@@ -6,11 +6,10 @@ Author: elecvoid243 @ 2026-07-16
 
 import asyncio
 import subprocess
-import time
 
 
 from tests.conftest import _make_plugin  # noqa: F401
-from tools.project import state as _state
+from tests import workspaces
 from tools.webapi import (
     git_branch_create,
     git_branch_delete,
@@ -59,7 +58,7 @@ def test_init_to_revert_full_flow(tmp_path):
         )
 
         # 把新仓库注册到 state
-        _state.put(umo, {"directory": str(repo), "loaded_at": time.time()})
+        workspaces.select(umo, str(repo))
 
         # 2. branches(空仓库:for-each-ref 应空)
         r = _run(git_branches.handle(plugin, umo=umo))
@@ -135,13 +134,4 @@ def test_init_to_revert_full_flow(tmp_path):
         assert "main" in names
         assert "feature/x" not in names
     finally:
-        if hasattr(_state, "pop"):
-            try:
-                _state.pop(umo)
-            except KeyError:
-                pass
-        elif hasattr(_state, "clear"):
-            try:
-                _state.clear(umo)
-            except KeyError:
-                pass
+        workspaces.reset()

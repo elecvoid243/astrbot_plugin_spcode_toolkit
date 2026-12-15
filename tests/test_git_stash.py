@@ -7,12 +7,11 @@ Pattern: tests/test_git_stage.py(直接调 handler,真实 git 仓库断言)。
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_stash as _gt
 
 from tests.conftest import _make_plugin
@@ -35,7 +34,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 def _push(plugin, body, *, umo=None, worktree=None):

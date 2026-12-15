@@ -3,7 +3,7 @@
 Real git is used (no subprocess mocking) via tmp_path fixtures. The handler
 must be exercised through a constructed SPCodeToolkit instance using the
 ``plugin`` fixture (defined locally below; conftest.py has no ``plugin``
-fixture, so we provide one here — same pattern as test_project_subcommand.py).
+fixture, so we provide one here).
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -47,7 +47,7 @@ if str(_PROJECT_DIR) not in sys.path:
 # 改为 _gd.handle(plugin))。
 # SPCodeToolkit 类本身仍来自 main(用于测试中 _make_plugin 构造)
 from astrbot_plugin_spcode_toolkit import main as _main_mod  # noqa: E402
-from tools.project import state as _proj_state  # noqa: E402
+from tests import workspaces  # noqa: E402
 from tools.webapi import git_diff as _gd  # noqa: E402
 
 SPCodeToolkit = _main_mod.SPCodeToolkit
@@ -78,19 +78,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    """Inject a project into tools.project.state bypassing /project load.
-
-    PR-7 (2026-06-23): 数据源迁到 ``tools.project.state`` 模块级单例后,
-    测试也必须直接写入 state(handler 读 ``plugin.get_loaded_project(umo)``,
-    内部委托给 ``state.get(umo)``)。
-    """
-    _proj_state.put(
-        umo,
-        {
-            "directory": str(directory),
-            "loaded_at": time.time(),
-        },
-    )
+    workspaces.select(umo, str(directory))
 
 
 def _make_event(umo: str = "test:umo") -> MagicMock:
@@ -173,7 +161,7 @@ async def test_handle_git_diff_returns_renamed_file(plugin, tmp_path):
 
 
 async def test_handle_git_diff_no_project_loaded(plugin):
-    _proj_state.reset()
+    workspaces.reset()
     result = await _gd.handle(plugin)
     data = result["data"]
     assert data["loaded"] is False
@@ -182,63 +170,23 @@ async def test_handle_git_diff_no_project_loaded(plugin):
 
 async def test_handle_git_diff_umo_not_in_loaded(plugin, tmp_path):
     # do NOT load any project; query a specific umo
-    _proj_state.reset()
+    workspaces.reset()
     result = await _gd.handle(plugin)
     data = result["data"]
     assert data["loaded"] is False
     assert data["reason"] == "no_project_loaded"
 
 
-async def test_handle_git_diff_falls_back_to_most_recent(plugin, tmp_path):
-    a = tmp_path / "a"
-    b = tmp_path / "b"
-    a.mkdir()
-    b.mkdir()
-    _init_git_repo(a)
-    _init_git_repo(b)
-    _proj_state.reset()
-    _proj_state.put("umo:1", {"directory": str(a), "loaded_at": 1.0})
-    _proj_state.put("umo:2", {"directory": str(b), "loaded_at": 2.0})
-    result = await _gd.handle(plugin)
-    data = result["data"]
-    assert data["loaded"] is True
-    assert data["directory"] == str(b)  # most recent
-
-
-async def test_handle_git_diff_feature_disabled_agentsmd(plugin):
-    plugin._config["agentsmd_enabled"] = False
-    try:
-        result = await _gd.handle(plugin)
-        assert result["data"]["reason"] == "feature_disabled"
-    finally:
-        plugin._config["agentsmd_enabled"] = True
-
-
-async def test_handle_git_diff_feature_disabled_codegraph(plugin):
-    plugin._config["codegraph_enabled"] = False
-    try:
-        result = await _gd.handle(plugin)
-        assert result["data"]["reason"] == "feature_disabled"
-    finally:
-        plugin._config["codegraph_enabled"] = True
-
-
 # --- T12-T14: environment errors (directory / git) -------------------
 
 
 async def test_handle_git_diff_directory_missing(plugin):
-    _proj_state.put(
-        "test:umo",
-        {
-            "directory": "/nonexistent/path/that/does/not/exist",
-            "loaded_at": time.time(),
-        },
-    )
+    workspaces.select("test:umo", "/nonexistent/path/that/does/not/exist")
     result = await _gd.handle(plugin)
     data = result["data"]
     assert data["loaded"] is False
     assert data["reason"] == "directory_missing"
-    assert data["directory"] == "/nonexistent/path/that/does/not/exist"
+    assert Path(data["directory"]) == Path("/nonexistent/path/that/does/not/exist")
 
 
 async def test_handle_git_diff_not_a_git_repo(plugin, tmp_path):
@@ -398,8 +346,13 @@ async def test_handle_git_diff_git_calls_run_serial(plugin, tmp_path, monkeypatc
         f"Sixth call should be diff --numstat, got {call_log[5]}"
     )
     raw_diff_calls = [
-        c for c in call_log if "diff" in c and "--numstat" not in c and "raw" not in c
-        and "diff-files" not in c and "diff-index" not in c
+        c
+        for c in call_log
+        if "diff" in c
+        and "--numstat" not in c
+        and "raw" not in c
+        and "diff-files" not in c
+        and "diff-index" not in c
     ]
     assert len(raw_diff_calls) == 0, (
         f"metadata endpoint must NOT render the full patch; got {raw_diff_calls}"
@@ -438,9 +391,7 @@ async def test_handle_git_diff_metadata_cache_skips_numstat(
     monkeypatch.setattr(main_mod, "_run_git_async", _recording_run)
 
     await _gd.handle(plugin)
-    numstat_after_first = len(
-        [c for c in call_log if "diff" in c and "--numstat" in c]
-    )
+    numstat_after_first = len([c for c in call_log if "diff" in c and "--numstat" in c])
     calls_after_first = len(call_log)
 
     await _gd.handle(plugin)
@@ -1043,6 +994,10 @@ async def test_compute_diff_etag_caches_across_requests(plugin, tmp_path, monkey
             head_call_count += 1
         return await real_run_git_async(cmd_args, *args, **kwargs)
 
+    # Keep requests inside one TTL even when Git subprocess startup is slow.
+    monkeypatch.setattr(
+        _m, "_time", SimpleNamespace(time=_m._time.time, monotonic=lambda: 1.0)
+    )
     _m._DIFF_ETAG_CACHE.clear()
     # v3.5: 必须 patch _helpers._run_git_async,因为 _compute_git_etag 在
     # _helpers 模块命名空间里调它,不是 git_diff。
@@ -1139,6 +1094,10 @@ async def test_compute_diff_etag_per_directory_cache(plugin, tmp_path, monkeypat
             head_call_count += 1
         return await real_run_git_async(cmd_args, *args, **kwargs)
 
+    # Keep requests inside one TTL even when Git subprocess startup is slow.
+    monkeypatch.setattr(
+        _m, "_time", SimpleNamespace(time=_m._time.time, monotonic=lambda: 1.0)
+    )
     _m._DIFF_ETAG_CACHE.clear()
     monkeypatch.setattr(_h, "_run_git_async", counting_run_git_async)
 
@@ -1377,7 +1336,7 @@ async def test_handle_git_diff_no_etag_on_error_envelope(plugin, monkeypatch):
     from astrbot.api import web
 
     # 无项目
-    _proj_state.reset()
+    workspaces.reset()
     monkeypatch.setattr(web, "request", make_web_request_mock({}))
     r = await _gd.handle(plugin)
     # 错误响应是普通 dict,不是 _JSONResponseCompat
@@ -1442,19 +1401,12 @@ async def test_handle_git_diff_scope_invalid_response_omits_scope_field(
     )
 
 
-async def test_handle_git_diff_scope_invalid_takes_precedence_over_feature_flag(
-    plugin, tmp_path, monkeypatch
-):
-    """feature flag 关闭 + ?scope=foo → 仍返回 invalid_scope(Q1-OOR 校验顺序)。"""
+async def test_git_diff_invalid_scope_checked_before_workspace(plugin, monkeypatch):
     from astrbot.api import web
 
-    plugin._config["agentsmd_enabled"] = False
-    try:
-        monkeypatch.setattr(web, "request", make_web_request_mock({"scope": "foo"}))
-        result = await _gd.handle(plugin)
-        assert result["data"]["reason"] == "invalid_scope"
-    finally:
-        plugin._config["agentsmd_enabled"] = True
+    monkeypatch.setattr(web, "request", make_web_request_mock({"scope": "foo"}))
+    result = await _gd.handle(plugin)
+    assert result["data"]["reason"] == "invalid_scope"
 
 
 async def test_handle_git_diff_scope_staged_with_real_add(
@@ -1490,15 +1442,8 @@ async def test_handle_git_diff_scope_combines_with_worktree_param(
 ):
     """?scope= 与 ?worktree= 正交。scope 解析通过后,worktree 校验失败应仍走
     worktree_invalid 路径(而非 invalid_scope)。"""
-    from tools import _helpers as _h
 
     from astrbot.api import web
-
-    # 让 _validate_worktree_param 返回 worktree_invalid(模拟 6 步防御链失败)
-    def _reject_validate(*args, **kwargs):
-        return None, "worktree_invalid"
-
-    monkeypatch.setattr(_h, "_validate_worktree_param", _reject_validate)
 
     _init_git_repo(tmp_path)
     _load_project(plugin, "test:umo", str(tmp_path))

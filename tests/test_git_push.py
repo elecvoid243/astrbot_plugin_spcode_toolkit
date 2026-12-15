@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi.git_push import handle
 
 from tests.conftest import _make_plugin
@@ -44,7 +43,7 @@ def _commit(path: Path, name: str, content: str) -> str:
 
 
 def _load(path: Path, umo: str) -> str:
-    _proj_state.put(umo, {"directory": str(path), "loaded_at": time.time()})
+    workspaces.select(umo, str(path))
     return umo
 
 

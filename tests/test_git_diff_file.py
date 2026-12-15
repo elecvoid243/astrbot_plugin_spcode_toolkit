@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from tests.conftest import _make_plugin, make_web_request_mock  # noqa: F401
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_diff as _gd
 
 pytestmark = pytest.mark.asyncio
@@ -40,9 +40,8 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.reset()
-    _proj_state.put(umo, {"directory": directory, "loaded_at": 1.0})
-    plugin.get_loaded_project = _proj_state.get
+    workspaces.reset()
+    workspaces.select(umo, directory)
 
 
 def _mock_request(monkeypatch, params: dict | None = None, headers: dict | None = None):
@@ -172,9 +171,7 @@ async def test_file_endpoint_no_etag_304(plugin, tmp_path, monkeypatch):
 # ── full 端点 ────────────────────────────────────────────────────────
 
 
-async def test_full_endpoint_returns_legacy_contract(
-    plugin, tmp_path, monkeypatch
-):
+async def test_full_endpoint_returns_legacy_contract(plugin, tmp_path, monkeypatch):
     """full 端点保留 v1 git-diff 响应契约(diff/stat/files_changed/截断字段)。"""
     _init_git_repo(tmp_path)
     (tmp_path / "README.md").write_text("modified content\n", encoding="utf-8")
@@ -183,8 +180,16 @@ async def test_full_endpoint_returns_legacy_contract(
 
     result = await _gd.handle_full(plugin)
     data = result["data"]
-    for key in ("loaded", "diff", "stat", "files_changed", "truncated",
-                "truncated_at_bytes", "max_bytes", "scope"):
+    for key in (
+        "loaded",
+        "diff",
+        "stat",
+        "files_changed",
+        "truncated",
+        "truncated_at_bytes",
+        "max_bytes",
+        "scope",
+    ):
         assert key in data, f"missing key: {key}"
     assert data["loaded"] is True
     assert data["diff"] and "modified content" in data["diff"]
@@ -192,9 +197,7 @@ async def test_full_endpoint_returns_legacy_contract(
     assert any(f["path"] == "README.md" for f in data["files_changed"])
 
 
-async def test_full_endpoint_scope_staged_content(
-    plugin, tmp_path, monkeypatch
-):
+async def test_full_endpoint_scope_staged_content(plugin, tmp_path, monkeypatch):
     """内容级 scope 断言自元数据端点迁移至此:staged patch 显示原始
     staged 内容,不含后续 unstaged edit。"""
     _init_git_repo(tmp_path)
@@ -212,7 +215,7 @@ async def test_full_endpoint_scope_staged_content(
 
 
 async def test_full_endpoint_no_project_loaded(plugin, monkeypatch):
-    _proj_state.reset()
+    workspaces.reset()
     _mock_request(monkeypatch, {})
 
     result = await _gd.handle_full(plugin)

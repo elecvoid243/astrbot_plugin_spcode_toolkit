@@ -203,6 +203,8 @@ async def handle(
             "color.ui=never",
             "add",
             "-A",
+            "--",
+            ".",
         ]
 
     result = await _run_git_async(args, encoding="utf-8")

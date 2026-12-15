@@ -7,14 +7,13 @@ Author: elecvoid243, 2026-10-06
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.conftest import _make_plugin
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_file_export as _gfe
 
 pytestmark = pytest.mark.asyncio
@@ -26,7 +25,9 @@ def plugin() -> Any:
 
 
 @pytest.fixture(autouse=True)
-def export_root(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+def export_root(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+):
     """把导出根指到临时目录,测试不污染真实 plugin_data。"""
     root = tmp_path_factory.mktemp("git-history-export")
     monkeypatch.setattr(_gfe, "EXPORT_ROOT_OVERRIDE", root)
@@ -39,8 +40,10 @@ def test_export_root_follows_plugin_data_convention() -> None:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(_gfe, "EXPORT_ROOT_OVERRIDE", None)
         root = _gfe._export_root()
-    assert str(root).replace("\\", "/").endswith(
-        "data/plugin_data/astrbot_plugin_spcode_toolkit/temp/git-history"
+    assert (
+        str(root)
+        .replace("\\", "/")
+        .endswith("data/plugin_data/astrbot_plugin_spcode_toolkit/temp/git-history")
     )
 
 
@@ -91,7 +94,7 @@ def _init_git_repo_with_commits(
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 async def _call(
@@ -123,8 +126,8 @@ async def test_export_writes_blob_and_returns_abs_path(
     assert d["is_binary"] is False
     # 绝对路径指向导出根下的 <sha7>/src/a.py
     abs_path = Path(d["abs_path"])
-    assert str(abs_path).replace("\\", "/").startswith(
-        str(export_root).replace("\\", "/")
+    assert (
+        str(abs_path).replace("\\", "/").startswith(str(export_root).replace("\\", "/"))
     )
     assert abs_path.name == "a.py"
     assert shas[0][:7] in str(abs_path)
@@ -138,9 +141,7 @@ async def test_export_overwrites_same_target(
     tmp_path: Path,
     export_root: Path,
 ) -> None:
-    shas = _init_git_repo_with_commits(
-        tmp_path, [("a.txt", "v1\n"), ("a.txt", "v2\n")]
-    )
+    shas = _init_git_repo_with_commits(tmp_path, [("a.txt", "v1\n"), ("a.txt", "v2\n")])
     _load_project(plugin, "u1", str(tmp_path))
     r1 = await _call(monkeypatch, plugin, {"path": "a.txt", "ref": shas[0]})
     r2 = await _call(monkeypatch, plugin, {"path": "a.txt", "ref": shas[0]})
@@ -159,9 +160,7 @@ async def test_export_unicode_path(
 ) -> None:
     shas = _init_git_repo_with_commits(tmp_path, [("中文目录/文件.txt", "内容\n")])
     _load_project(plugin, "u1", str(tmp_path))
-    r = await _call(
-        monkeypatch, plugin, {"path": "中文目录/文件.txt", "ref": shas[0]}
-    )
+    r = await _call(monkeypatch, plugin, {"path": "中文目录/文件.txt", "ref": shas[0]})
     d = r["data"]
     assert d["success"] is True, d
     assert Path(d["abs_path"]).read_text(encoding="utf-8") == "内容\n"
@@ -255,9 +254,7 @@ async def test_blob_missing_at_ref(
     assert r["data"]["reason"] == "file_missing_at_ref"
 
 
-async def test_no_project_loaded(
-    monkeypatch: pytest.MonkeyPatch, plugin: Any
-) -> None:
+async def test_no_project_loaded(monkeypatch: pytest.MonkeyPatch, plugin: Any) -> None:
     r = await _call(monkeypatch, plugin, {"path": "a.txt", "ref": "HEAD"})
     assert r["data"]["success"] is False
     assert r["data"]["reason"] == "no_project_loaded"

@@ -9,7 +9,8 @@ from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_context import AstrAgentContext
 
-from ._common import record_and_run
+from .._helpers import err_json
+from ._common import record_and_run, tool_path
 
 
 @dataclass
@@ -28,10 +29,7 @@ class CodeCheckTool(FunctionTool):
         "Other extensions (e.g. .js/.ts/.go/.nim) are NOT supported by this "
         "tool. Requires the linter to be installed: "
         "pip install ruff (Python) or pip install clang-format (C/C++). "
-        "IMPORTANT: `filepath` MUST be an absolute path (e.g. "
-        "`F:/repo/src/main.py`); relative paths are resolved against the "
-        "AstrBot root directory, NOT the agent workspace, and will likely "
-        "fail with 'file not found'."
+        "Relative paths use the current working directory."
     )
     parameters: dict = field(
         default_factory=lambda: {
@@ -40,10 +38,7 @@ class CodeCheckTool(FunctionTool):
                 "filepath": {
                     "type": "string",
                     "description": (
-                        "ABSOLUTE path to the source file (MUST be absolute, "
-                        "e.g. `F:/repo/src/main.py`). Relative paths are "
-                        "resolved against the AstrBot root directory, not the "
-                        "agent workspace, and will likely fail. "
+                        "Source file path, absolute or relative to the working directory. "
                         "Extension determines the linter: "
                         ".py → ruff; .c/.cpp/.cc/.cxx/.h/.hpp/.hxx → cppcheck + clang-format."
                     ),
@@ -69,6 +64,11 @@ class CodeCheckTool(FunctionTool):
         **kwargs,
     ) -> ToolExecResult:
         from .. import code_check
+
+        try:
+            filepath = await tool_path(context, filepath)
+        except (OSError, ValueError) as exc:
+            return err_json(str(exc))
 
         return await record_and_run(
             self.name, code_check.check, filepath, linter, err_prefix="code_check"

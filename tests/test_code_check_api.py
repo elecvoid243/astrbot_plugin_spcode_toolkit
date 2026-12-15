@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi.code_check import handle
 
 from tests.conftest import _make_plugin
@@ -25,7 +24,7 @@ def _init_repo(path: Path) -> None:
 
 def _load(path: Path) -> str:
     umo = "u:code-check"
-    _proj_state.put(umo, {"directory": str(path), "loaded_at": time.time()})
+    workspaces.select(umo, str(path))
     return umo
 
 

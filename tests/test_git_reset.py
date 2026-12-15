@@ -12,7 +12,7 @@ import subprocess
 
 
 from tests.conftest import _make_plugin  # noqa: F401
-from tools.project import state as _state
+from tests import workspaces
 from tools.webapi._helpers import ReasonCode, _classify_reset_stderr
 from tools.webapi import git_reset
 
@@ -52,13 +52,13 @@ def test_reset_not_a_git_repo(tmp_path):
     target = tmp_path / "notgit"
     target.mkdir()
     umo = "test:reset:nogit"
-    _state.put(umo, {"directory": str(target), "loaded_at": 1.0})
+    workspaces.select(umo, str(target))
     try:
         plugin = _make_plugin()
         result = _run(git_reset.handle(plugin, umo=umo, body={"ref": "HEAD"}))
         assert result["data"]["reason"] == ReasonCode.NOT_A_GIT_REPO
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 def test_reset_worktree_invalid(loaded_umo, existing_repo, tmp_path):

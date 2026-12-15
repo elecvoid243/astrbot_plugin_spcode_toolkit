@@ -9,7 +9,7 @@ import subprocess
 
 
 from tests.conftest import _make_plugin  # noqa: F401
-from tools.project import state as _state
+from tests import workspaces
 from tools.webapi._helpers import ReasonCode
 from tools.webapi import git_branch_switch
 
@@ -38,13 +38,13 @@ def test_switch_not_a_git_repo(tmp_path):
     target = tmp_path / "notgit"
     target.mkdir()
     umo = "test:sw:nogit"
-    _state.put(umo, {"directory": str(target), "loaded_at": 1.0})
+    workspaces.select(umo, str(target))
     try:
         plugin = _make_plugin()
         result = _run(git_branch_switch.handle(plugin, umo=umo, body={"name": "x"}))
         assert result["data"]["reason"] == ReasonCode.NOT_A_GIT_REPO
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 def test_switch_worktree_invalid(tmp_path, existing_repo):
@@ -52,7 +52,7 @@ def test_switch_worktree_invalid(tmp_path, existing_repo):
     other.mkdir()
     subprocess.run(["git", "init", "-q", str(other)], check=True)
     umo = "test:sw:cross"
-    _state.put(umo, {"directory": str(existing_repo), "loaded_at": 1.0})
+    workspaces.select(umo, str(existing_repo))
     try:
         plugin = _make_plugin()
         result = _run(
@@ -65,7 +65,7 @@ def test_switch_worktree_invalid(tmp_path, existing_repo):
         )
         assert result["data"]["reason"] == ReasonCode.WORKTREE_INVALID
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 # ── body 校验 (4 cases) ──

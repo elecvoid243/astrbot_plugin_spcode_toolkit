@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from astrbot.api.web import JSONResponse  # _JSONResponseCompat 父类
+from astrbot.api.web import request as _request
 
 # ── preflight git-repo 探测缓存 ──
 # WHY: 一次会话切换会并发打 6 个 git-* 端点, 每个都先跑一次
@@ -198,6 +199,7 @@ async def _get_staged_files(git_bin: str, directory: str) -> list[str]:
             "-c",
             "color.ui=never",
             "diff",
+            "--relative",
             "--cached",
             "--name-only",
             "-z",
@@ -353,22 +355,8 @@ class ReasonCode:
     PATTERN_TOO_LONG = "pattern_too_long"  # > 256 chars
     PATH_UNSAFE_FILTER = "path_unsafe_filter"  # path_filter 越界
 
-    # ── v2.14.0 新增(worktree-mgmt 专用) ──
-    INVALID_BRANCH = "invalid_branch"  # ADD: branch 格式非法
-    PATH_EXISTS_NONEMPTY = "path_exists_nonempty"  # ADD: target 已存在非空
-    CANNOT_CREATE_EXISTING = (
-        "cannot_create_existing"  # ADD: branch 已存在 & create=false
-    )
-    CANNOT_CHECKOUT_MISSING = (
-        "cannot_checkout_missing"  # ADD: branch 不存在 & create=false
-    )
-    WORKTREE_NOT_IN_REPO = "worktree_not_in_repo"  # ADD: post-create 防越权兜底
-    WORKTREE_NOT_FOUND = "worktree_not_found"  # REMOVE/LOCK/UNLOCK: list 中查不到
-    CANNOT_REMOVE_MAIN = "cannot_remove_main"  # REMOVE: 硬禁止删 main
-    WORKTREE_LOCKED = "worktree_locked"  # REMOVE: target 已 locked
-    WORKTREE_DIRTY = "worktree_dirty"  # REMOVE: 工作树有改动
-    ALREADY_LOCKED = "already_locked"  # LOCK: 已 locked
-    NOT_LOCKED = "not_locked"  # UNLOCK: 未 locked
+    INVALID_BRANCH = "invalid_branch"
+    WORKTREE_DIRTY = "worktree_dirty"
 
     # ── /spcode/file-discard-hunk(v2.16.0,2026-07-06) ──
     PATCH_EMPTY = "patch_empty"
@@ -521,11 +509,6 @@ def _make_envelope(
 
     Returns:
         ``{"status": "ok", "data": {success + <data_fields> + reason + stderr + elapsed_ms}}``
-
-        2026-08-06: data 载荷加入 ``success`` 字段——此前 success 形参被丢弃,
-        前端 ``useSpcodeProjectAutoLoad.postLoad`` 读 ``raw.success`` 恒为
-        undefined,导致线上静默加载永远被误判失败;``test_project_load_endpoint.py``
-        的顶层 success 断言也因此自提交日起全挂。纯增量字段,不影响现有端点。
     """
     return {
         "status": "ok",
@@ -539,96 +522,48 @@ def _make_envelope(
     }
 
 
+async def _working_directory(
+    umo: str | None, worktree: str | None
+) -> tuple[str, str | None]:
+    """Read the host's verified current directory, rejecting stale selections.
+
+    Args:
+        umo: Exact chat origin supplied to this operation.
+        worktree: Optional checkout selected for this sidebar request.
+
+    Returns:
+        The selected directory and any failure reason.
+    """
+    if not _request.chat_origin or (umo and _request.chat_origin != umo):
+        return "", ReasonCode.NO_PROJECT_LOADED
+    try:
+        root = await _request.require_chat_workspace(worktree=worktree)
+    except PermissionError:
+        return "", ReasonCode.WORKTREE_INVALID
+    return str(root), None
+
+
 async def _git_endpoint_preflight(
     plugin: object,
     *,
     umo: str | None,
     worktree_param: str | None,
-    feature_flags: tuple[str, ...] = ("agentsmd_enabled", "codegraph_enabled"),
-    require_session_umo: bool = False,
 ) -> tuple[dict | None, dict | None]:
-    """Git 端点 5 步前置检查(供所有 git-* 端点共用)。
-
-    Spec: docs/superpowers/specs/2026-06-23-git-stage-untage-commit-log-design.md §2
-
-    5 步:
-      1. feature flag(任一为 false → feature_disabled)
-      2. umo 解析 + 回退最近 loaded project(``require_session_umo=True``
-         时禁用回退 → no_project_loaded)
-      3. worktree 6 步防御(若 worktree_param 非空)
-      4. 目录存在性检查
-      5. git 仓库探测(rev-parse --is-inside-work-tree)
+    """Resolve a session directory and verify the Git repository.
 
     Args:
-        plugin: SPCodeToolkit 实例(只需 ._config / .get_loaded_project / ._git_binary)
-        umo: 请求中的 umo 参数(可能 None)
-        worktree_param: 请求中的 ?worktree= 参数(可能 None / 空)
-        feature_flags: feature flag 字段名元组,默认 ("agentsmd_enabled", "codegraph_enabled")
-        require_session_umo: True 时**禁用**"最近加载项目"回退,umo 缺失
-            或未登记直接返回 no_project_loaded。worktree 写系列(add /
-            remove / lock / unlock / activate)使用它:那些回退会把请求
-            落到别的会话的项目上,造成跨会话误操作。
+        plugin: Current plugin instance.
+        umo: Requested chat origin.
+        worktree_param: Optional checkout to verify with the host.
 
     Returns:
-        (error_envelope, None)  — 前置失败
-        (None, ctx)  — 前置成功;ctx = {"directory", "umo", "worktree"}
+        An error envelope or the verified Git context.
     """
-    from .._helpers import _validate_worktree_param
-    from ..project import state as _proj_state
-
-    # 1. feature flag
-    cfg = plugin._config  # type: ignore[attr-defined]
-    for flag in feature_flags:
-        if not cfg.get(flag, True):
-            return _make_envelope(
-                success=False,
-                reason=ReasonCode.FEATURE_DISABLED,
-                elapsed_ms=0,
-                umo=umo,
-                worktree=worktree_param,
-            ), None
-
-    # 2. umo 解析 + 回退
-    # ``require_session_umo=True`` 的端点(worktree 写系列)禁用"最近加载
-    # 项目"回退:那个回退会把请求落到**别的会话**的项目上,正是"在 A 会话
-    # 点创建、worktree 落到 B 项目"的根因。写操作宁可直接报
-    # ``no_project_loaded`` 也不能猜。
-    info = None
-    if umo:
-        info = plugin.get_loaded_project(umo)  # type: ignore[attr-defined]
-    elif not require_session_umo:
-        items = _proj_state.items()
-        if items:
-            umo, info = max(items.items(), key=lambda kv: kv[1].get("loaded_at", 0.0))
-    if info is None:
+    directory, reason = await _working_directory(umo, worktree_param)
+    if reason:
         return _make_envelope(
-            success=False,
-            reason=ReasonCode.NO_PROJECT_LOADED,
-            elapsed_ms=0,
-            umo=umo,
-            worktree=worktree_param,
+            success=False, reason=reason, elapsed_ms=0, umo=umo, worktree=worktree_param
         ), None
-
-    directory = info.get("directory", "")
-
-    # 3. worktree 6 步防御
-    if worktree_param is not None and worktree_param.strip():
-        validated_wt, wt_err = _validate_worktree_param(
-            plugin._git_binary(),  # type: ignore[attr-defined]
-            directory,
-            worktree_param,
-        )
-        if wt_err is not None:
-            return _make_envelope(
-                success=False,
-                reason=ReasonCode.WORKTREE_INVALID,
-                elapsed_ms=0,
-                umo=umo,
-                worktree=worktree_param,
-                directory=directory,
-            ), None
-        directory = validated_wt
-
     # 4. 目录存在性
     if not Path(directory).is_dir():
         return _make_envelope(
@@ -1049,9 +984,7 @@ async def _compute_ref_etag(
 
     payload = "\x00".join(extra_inputs)
     digest = (
-        hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
-        if payload
-        else "no-refs"
+        hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16] if payload else "no-refs"
     )
     return f'W/"{head_sha}-{digest}"'
 

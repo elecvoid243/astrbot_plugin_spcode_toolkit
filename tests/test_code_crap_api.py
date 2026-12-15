@@ -28,7 +28,7 @@ def test_tool_metadata():
     assert tool.name == "code_crap"
     assert "crap4py" in tool.description
     assert "lizard" in tool.description
-    assert "absolute path" in tool.description
+    assert "current working directory" in tool.description
     assert tool.parameters["required"] == ["filepath"]
     props = tool.parameters["properties"]
     assert set(props.keys()) == {"filepath", "lcov", "max_crap"}
@@ -45,7 +45,7 @@ def test_default_threshold():
     assert CodeCrapTool().max_crap_threshold == 30.0
 
 
-async def test_call_wiring():
+async def test_call_wiring(tmp_path):
     tool = CodeCrapTool()
     captured = {}
 
@@ -54,17 +54,17 @@ async def test_call_wiring():
         return {"ok": True, "proposal": "fake"}
 
     with patch("tools.code_crap.check", side_effect=fake_check):
-        out = await tool.call(None, "F:/x/a.py", "F:/x/lcov.info")
+        out = await tool.call(None, str(tmp_path / "a.py"), str(tmp_path / "lcov.info"))
     payload = json.loads(out)
     assert payload == {"ok": True, "proposal": "fake"}  # 含 proposal → unwrap 透传
     assert captured == {
-        "filepath": "F:/x/a.py",
-        "lcov": "F:/x/lcov.info",
+        "filepath": str(tmp_path / "a.py"),
+        "lcov": str(tmp_path / "lcov.info"),
         "max_crap": 30.0,
     }
 
 
-async def test_call_injected_threshold_used():
+async def test_call_injected_threshold_used(tmp_path):
     tool = CodeCrapTool()
     tool.max_crap_threshold = 15.0
     captured = {}
@@ -74,11 +74,11 @@ async def test_call_injected_threshold_used():
         return {"ok": True}
 
     with patch("tools.code_crap.check", side_effect=fake_check):
-        await tool.call(None, "F:/x/a.py")
+        await tool.call(None, str(tmp_path / "a.py"))
     assert captured["max_crap"] == 15.0
 
 
-async def test_call_explicit_max_crap_overrides():
+async def test_call_explicit_max_crap_overrides(tmp_path):
     tool = CodeCrapTool()
     tool.max_crap_threshold = 15.0
     captured = {}
@@ -88,18 +88,18 @@ async def test_call_explicit_max_crap_overrides():
         return {"ok": True}
 
     with patch("tools.code_crap.check", side_effect=fake_check):
-        await tool.call(None, "F:/x/a.py", max_crap=45)
+        await tool.call(None, str(tmp_path / "a.py"), max_crap=45)
     assert captured["max_crap"] == 45.0
 
 
-async def test_call_exception_becomes_err_json():
+async def test_call_exception_becomes_err_json(tmp_path):
     tool = CodeCrapTool()
 
     def boom(*args, **kwargs):
         raise RuntimeError("boom")
 
     with patch("tools.code_crap.check", side_effect=boom):
-        out = await tool.call(None, "F:/x/a.py")
+        out = await tool.call(None, str(tmp_path / "a.py"))
     payload = json.loads(out)
     assert payload["ok"] is False
     assert "boom" in payload["error"]

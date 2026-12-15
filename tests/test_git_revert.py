@@ -9,7 +9,7 @@ import subprocess
 
 
 from tests.conftest import _make_plugin  # noqa: F401
-from tools.project import state as _state
+from tests import workspaces
 from tools.webapi._helpers import ReasonCode
 from tools.webapi import git_revert
 
@@ -37,13 +37,13 @@ def test_revert_not_a_git_repo(tmp_path):
     target = tmp_path / "notgit"
     target.mkdir()
     umo = "test:rev:nogit"
-    _state.put(umo, {"directory": str(target), "loaded_at": 1.0})
+    workspaces.select(umo, str(target))
     try:
         plugin = _make_plugin()
         result = _run(git_revert.handle(plugin, umo=umo, body={}))
         assert result["data"]["reason"] == ReasonCode.NOT_A_GIT_REPO
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 def test_revert_worktree_invalid(tmp_path, existing_repo):
@@ -51,7 +51,7 @@ def test_revert_worktree_invalid(tmp_path, existing_repo):
     other.mkdir()
     subprocess.run(["git", "init", "-q", str(other)], check=True)
     umo = "test:rev:cross"
-    _state.put(umo, {"directory": str(existing_repo), "loaded_at": 1.0})
+    workspaces.select(umo, str(existing_repo))
     try:
         plugin = _make_plugin()
         result = _run(
@@ -64,7 +64,7 @@ def test_revert_worktree_invalid(tmp_path, existing_repo):
         )
         assert result["data"]["reason"] == ReasonCode.WORKTREE_INVALID
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 # ── body 校验 (2 cases) ──
@@ -422,11 +422,11 @@ def test_revert_passes_through_GIT_AUTHOR_EMAIL(loaded_umo, existing_repo, monke
 
 def test_revert_empty_repository(loaded_umo, empty_dir):
     """空仓库(无 commit)→ empty_repository。"""
-    from tools.project import state as _state
+    from tests import workspaces
 
-    _state.pop(loaded_umo)  # 清理 fixture 残留
+    workspaces.reset()
     umo = "test:rev:empty"
-    _state.put(umo, {"directory": str(empty_dir), "loaded_at": 1.0})
+    workspaces.select(umo, str(empty_dir))
     try:
         # 把空目录变成 git repo(无 commit)
         subprocess.run(["git", "init", "-q", "-b", "main", str(empty_dir)], check=True)
@@ -453,4 +453,4 @@ def test_revert_empty_repository(loaded_umo, empty_dir):
             ReasonCode.GIT_ERROR,
         )
     finally:
-        _state.pop(umo)
+        workspaces.reset()

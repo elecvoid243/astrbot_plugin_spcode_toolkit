@@ -54,14 +54,12 @@ def mock_plugin(tmp_path: Path) -> MagicMock:
     plugin = MagicMock()
     plugin._git_binary.return_value = "git"
     plugin._config = {
-        "agentsmd_enabled": True,
         "codegraph_enabled": True,
     }
-    # get_loaded_project returns the project info dict
-    plugin.get_loaded_project.return_value = {
-        "directory": str(tmp_path),
-        "loaded_at": 1.0,
-    }
+    from tests import workspaces
+
+    workspaces.select("test:umo", str(tmp_path))
+    plugin.workspace = tmp_path
     return plugin
 
 
@@ -94,7 +92,7 @@ def _fmt(absolute_path: str, line_no: int, content: str) -> str:
 @pytest.mark.asyncio
 async def test_hit(mock_plugin, write_files):
     """Basic substring search → rg_search returns matching lines, parsed into results."""
-    tmp_path = Path(mock_plugin.get_loaded_project.return_value["directory"])
+    tmp_path = mock_plugin.workspace
     matches = [
         _fmt(str(tmp_path / "auth.py"), 1, "def validate_user(token: str) -> bool:"),
         _fmt(str(tmp_path / "README.md"), 2, "Use validate_user to check tokens."),
@@ -355,7 +353,7 @@ async def test_python_ripgrep_other_exception(mock_plugin, write_files):
 @pytest.mark.asyncio
 async def test_path_relative_to_directory(mock_plugin, write_files):
     """rg_search returns absolute paths; handler must convert to relative POSIX."""
-    tmp_path = Path(mock_plugin.get_loaded_project.return_value["directory"])
+    tmp_path = mock_plugin.workspace
     abs_path = str(tmp_path / "auth.py")
     matches = [_fmt(abs_path, 1, "def validate_user(token: str) -> bool:")]
     with patch.object(file_search, "rg_search", return_value=matches):
@@ -371,7 +369,7 @@ async def test_path_relative_to_directory(mock_plugin, write_files):
 async def test_truncated_flag_when_more_than_max_results(mock_plugin, write_files):
     """If rg_search returns more than max_results, truncated=True and result is clamped."""
     # Build 5 fake matches
-    tmp_path = Path(mock_plugin.get_loaded_project.return_value["directory"])
+    tmp_path = mock_plugin.workspace
     matches = [
         _fmt(str(tmp_path / "auth.py"), i, f"line {i} validate_user")
         for i in range(1, 6)
@@ -414,7 +412,7 @@ async def test_multi_hit_file_chunk_not_dropped(mock_plugin, write_files):
     results (the UI showed 0 matches for almost every pattern). The
     parser now splitlines() each chunk before matching.
     """
-    tmp_path = Path(mock_plugin.get_loaded_project.return_value["directory"])
+    tmp_path = mock_plugin.workspace
     # Real-world shape: element 1 = auth.py with 3 hits in ONE string,
     # element 2 = README.md with a single hit.
     chunk_auth = (
@@ -434,9 +432,7 @@ async def test_multi_hit_file_chunk_not_dropped(mock_plugin, write_files):
     assert data["result_count"] == 4
     auth_hits = [r for r in data["results"] if r["path"] == "auth.py"]
     assert [r["line"] for r in auth_hits] == [1, 5, 9]
-    assert any(
-        r["path"] == "README.md" and r["line"] == 2 for r in data["results"]
-    )
+    assert any(r["path"] == "README.md" and r["line"] == 2 for r in data["results"])
 
 
 @pytest.mark.asyncio
@@ -448,7 +444,7 @@ async def test_rg_search_called_with_heading_false(mock_plugin, write_files):
     then mistakes the first ``:\\d+:`` inside the CONTENT (e.g. the
     ``:00:`` in an ISO timestamp) for the line-number separator and
     returns ``path="402: assert ...T21"`` garbage."""
-    tmp_path = Path(mock_plugin.get_loaded_project.return_value["directory"])
+    tmp_path = mock_plugin.workspace
     matches = [_fmt(str(tmp_path / "auth.py"), 1, "validate_user")]
     with patch.object(file_search, "rg_search", return_value=matches) as m:
         await file_search.handle(
@@ -462,7 +458,7 @@ async def test_rg_search_called_with_heading_false(mock_plugin, write_files):
 async def test_truncation_counts_lines_inside_chunk(mock_plugin, write_files):
     """max_results clamps per match LINE, even when several lines live
     inside the same per-file chunk."""
-    tmp_path = Path(mock_plugin.get_loaded_project.return_value["directory"])
+    tmp_path = mock_plugin.workspace
     chunk = "".join(
         f"{tmp_path / 'auth.py'}:{i}:line {i} validate_user\r\n" for i in range(1, 6)
     )

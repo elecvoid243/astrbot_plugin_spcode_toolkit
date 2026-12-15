@@ -7,12 +7,11 @@ Spec: docs/superpowers/specs/2026-06-25-git-show-design.md
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_show as _gs
 from tools.webapi._helpers import ReasonCode
 
@@ -118,7 +117,7 @@ def _init_repo_simple(path: Path, n: int = 1) -> list[str]:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 def _call_with_query(monkeypatch, plugin, **query):
@@ -395,17 +394,10 @@ async def test_show_ref_too_long_returns_invalid_param(
 
 async def test_show_no_project_loaded(monkeypatch, plugin):
     """无 umo + state 空 → no_project_loaded。"""
-    _proj_state.reset()
+    workspaces.reset()
     result = await _call_with_query(monkeypatch, plugin)
     assert result["data"]["loaded"] is False
     assert result["data"]["reason"] == "no_project_loaded"
-
-
-async def test_show_feature_disabled(monkeypatch, plugin):
-    """agentsmd_enabled=false → feature_disabled。"""
-    plugin._config["agentsmd_enabled"] = False
-    result = await _call_with_query(monkeypatch, plugin)
-    assert result["data"]["reason"] == "feature_disabled"
 
 
 async def test_show_worktree_invalid(monkeypatch, plugin, tmp_path: Path):

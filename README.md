@@ -16,9 +16,9 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | 文件搜索 | `es_search` Everything/locate/fd/Python 兜底文件名搜索 |
 | 任务管理 | `todo_manage` 单工具（6 个 action），LLM 自我管理跨会话持久化任务清单 |
 | 交互式 Shell | 由 AstrBot 核心 `astrbot_execute_shell` / `astrbot_shell_session` 提供（本插件已不再内置） |
-| 项目加载 | `/project load|unload|status` 加载目录；AGENTS.md 存在则注入，不自动生成、不自动初始化 codegraph |
+| 工作区 | 使用 AstrBot 当前会话的工作目录，支持激活的工作树和项目子目录 |
 | 文件访问模式 | 由核心 `/mode readonly\|workspace\|full` 提供（v2.35.0 起从本插件迁移） |
-| Web API | 31 条 `/spcode/*` 路由，供 Dashboard 实时拉取项目状态/文件树/git 信息 |
+| Web API | 供 Dashboard 查询文件和 Git 状态、执行开发操作 |
 
 > **L1 鉴权**: spcode 工具箱是**管理员工具集**。非管理员用户看不到上述任何工具；管理员可见全部。codegraph MCP 工具同样受此鉴权约束。
 
@@ -69,22 +69,19 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | `/codegraph uninit <文件夹路径>` | 删除目标项目目录的 codegraph 索引 |
 | `/codegraph set <文件夹路径>` | 修改默认项目根目录；若 MCP 正在运行则自动重启以应用新路径 |
 
-### `/agentsmd`
+### 工作区与升级
 
-| 命令 | 描述 |
-|------|------|
-| `/agentsmd init <文件夹路径>` | 扫描目录结构并调用 LLM 自动生成 AGENTS.md |
-| `/agentsmd load <文件夹路径>` | 加载 AGENTS.md 到当前会话系统提示词（后续 LLM 请求自动注入） |
-| `/agentsmd unload` | 卸载当前会话的 AGENTS.md 注入 |
-| `/agentsmd update` | 基于现有 AGENTS.md + 最新目录结构，调 LLM 重新生成 |
+请同步升级 AstrBot 和 SPCode。升级前的项目文件保留在原目录，使用 ChatUI 加载原目录即可继续工作。
 
-### `/project`（v2.7+）
+| 旧入口或设置 | 升级后的用法 |
+| --- | --- |
+| 插件的项目加载、状态和卸载 | 在 ChatUI 选择项目、查看状态或退出项目。其他平台由管理员使用 AstrBot 内置的 `/project load <路径>`、`/project status` 和 `/project unload`。 |
+| 插件的工作树管理和激活 | 从输入框上方的项目菜单或 Git 侧边栏管理同一套工作树。每个会话独立选择，子目录项目保留相对路径。 |
+| `/agentsmd init/update/load/unload` | 整组移除。手动编辑 `AGENTS.md`，AstrBot 自动加载适用的规范。 |
+| `agentsmd_enabled`、`agentsmd_max_chars`、`init_template`、`branch_state_inherit_enabled` | 已移除，旧值不再生效。工作目录、开发规范、分支继承和写权限均由 AstrBot 管理。 |
 
-| 命令 | 描述 |
-|------|------|
-| `/project load <文件夹路径>` | 加载项目目录，并把目录内已存在的 `AGENTS.md` 注入 system_prompt。不会自动生成 AGENTS.md，也不会自动执行 codegraph init |
-| `/project unload` | 清掉 AGENTS.md 注入，把 codegraph 默认项目指回配置值 |
-| `/project status` | 查看当前会话已加载项目信息 |
+加载目录不会自动初始化 CodeGraph。需要索引时请使用 `/codegraph init` 或 WebUI 中的 CodeGraph 管理页。
+本地工具将相对路径解析到本次运行的工作目录。切换工作树后，新任务使用新目录。若目录失效，请在本体恢复绑定或切回主工作区。
 
 ### 文件访问模式（v2.35.0 起由核心提供）
 
@@ -99,7 +96,6 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 模式状态由核心按 umo 持久化，与 ChatUI 输入框的文件访问模式 chip 共享同一份状态；只读模式下的工具黑名单由核心配置 `provider_settings.file_access_readonly_blocked_tools` 控制。
 
-> `/project`、`/agentsmd`、`/codegraph` 命令均受 L1 鉴权约束，非管理员调用会被拦截。
 
 ## 安装
 
@@ -129,7 +125,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
-| `code_format_directory_enabled` | 布尔 | `false` | 允许 `code_format` 的 `filepath` 接受目录绝对路径并递归格式化 |
+| `code_format_directory_enabled` | 布尔 | `false` | 允许 `code_format` 的 `filepath` 接受目录路径并递归格式化 |
 | `default_style` | 单选 | `"llvm"` | clang-format `BasedOnStyle` 预设（仅 C/C++/Java/JS/TS/C# 生效；项目内 `.clang-format` 文件优先）：llvm / google / chromium / microsoft / webkit / gnu。legacy astyle 风格名已从选项移除，既有配置中的旧值仍被自动映射 |
 | `default_indent` | 整数 | `4` | clang-format `IndentWidth` 缩进空格数（1-16）。ruff 用自身默认配置 |
 | `column_limit` | 整数 | `80` | clang-format `ColumnLimit` 单行最大列数（0 = 不限制）。选 microsoft(120)/gnu(79) 预设时注意同步调整 |
@@ -163,13 +159,6 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | `codegraph_enabled` | 布尔 | `true` | codegraph MCP 总开关。找到可用安装目录后自动启动 MCP server |
 | `codegraph_install_dir` | 字符串 | `""` | 优先检查的 codegraph 安装目录；不可用时依次查找 tc_memory standalone 和 AstrBot external_tools |
 | `codegraph_project` | 字符串 | `""` | codegraph daemon 默认操作的工程根目录，以 `--path` 参数传给 codegraph |
-
-### AGENTS.md 配置
-
-| 字段 | 类型 | 默认 | 说明 |
-|------|------|------|------|
-| `agentsmd_enabled` | 布尔 | `true` | AGENTS.md 管理总开关。设为 false 则 `/agentsmd` 命令和 LLM 注入均不生效 |
-| `init_template` | 文本 | `""` | AGENTS.md 初始生成模板。用于 `/agentsmd init` 和 `/agentsmd update` 时调 LLM 的 prompt。留空使用默认模板 |
 
 ### git_diff 配置
 
@@ -224,7 +213,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 - **幂等语义**：第二次格式化同一文件 → `changed=False`
 - **保持原文件编码**（2026-08-14 起字节级保真）：写回 clang-format 原始输出字节，UTF-8 / UTF-8 BOM / GBK/cp936 / CRLF 全部原样保留
 - 支持干跑模式（`check=true`，不写回，仅报告是否有改动）
-- 开启插件配置中的「启用目录批量格式化」后，调用 `code_format` 时可将 `filepath` 设为目录绝对路径。工具递归处理支持的源码文件，跳过隐藏目录、常见依赖和构建目录以及符号链接和 Windows 目录联接。结果汇总改动、失败和因超时尚未处理的文件数。`check=true` 可预览整批改动。
+- 开启插件配置中的「启用目录批量格式化」后，调用 `code_format` 时可将 `filepath` 设为目录路径。工具递归处理支持的源码文件，跳过隐藏目录、常见依赖和构建目录以及符号链接和 Windows 目录联接。结果汇总改动、失败和因超时尚未处理的文件数。`check=true` 可预览整批改动。
 
 ### es_search - 文件名极速搜索
 
@@ -334,27 +323,6 @@ todo_manage(action="clear")
 
 **迁移说明：** `todo_modify` 仅在 v2.6 ~ v2.11 之间存在，v2.12 起彻底删除；v2.35 起 6 个独立 todo 工具（create / query / add / update / delete / clear）合并为 `todo_manage`。老 config 中显式列出的 `todo_modify` 或已删除的工具名会被 `filter_enabled_tools()` 报告为 `unknown`，引导改用 `todo_list` 组别名。
 
-### /project load & /project unload & /project status - 项目加载/卸载（v2.7+，2026-11-07 重设计）
-
-项目加载只有两件事：登记工作目录；如果目录内**已经存在** `AGENTS.md`，把它注入 system_prompt。加载不会生成 AGENTS.md，也不会自动初始化 codegraph 索引（后者请用 `/codegraph init` 或 WebUI 的 Codegraph 管理页手动执行）。
-
-```text
-# 加载：登记目录；有 AGENTS.md 就注入，没有就跳过
-/project load C:/Users/me/projects/myapp
-
-# 卸载：清掉 AGENTS.md 注入，把 codegraph 默认项目指回配置中的 codegraph_project
-/project unload
-
-# 查看状态
-/project status
-```
-
-**功能开关**：`agentsmd_enabled = false` 时仍可加载项目，只是跳过 AGENTS.md 注入；`codegraph_enabled` 不再影响项目加载。
-
-**重复 load 防护**：当前会话已加载项目时再次 `/project load` 会被拒绝（需先 `/project unload`），避免半残状态。
-
-**注入行为**：加载成功后，system_prompt 末尾会追加"优先使用 codegraph 工具"指引，引导 LLM 在该项目中调用 `codegraph_explore` 进行语义搜索（codegraph ≥ 1.5 默认仅暴露该工具），而不是退而使用低效的 `astrbot_file_grep_tool`。该指引不依赖加载时初始化索引——索引由用户手动建立，未建立时 `codegraph_explore` 会返回可诊断的错误。
-
 ## codegraph 集成
 
 [codegraph](https://github.com/colbymchenry/codegraph) 是基于 SQLite 知识图谱的代码智能工具。spcode 插件自动启动 codegraph 官方 MCP server，把 `codegraph_explore` 工具注入到 LLM（codegraph ≥ 1.5 默认仅暴露该工具，其余 `codegraph_*` 需设 `CODEGRAPH_MCP_TOOLS` 环境变量重新启用）。
@@ -404,41 +372,21 @@ MCP 启动与 `/codegraph init|uninit` 共用以下查找顺序：
 
 `/codegraph set` 的作用：把 `codegraph_project` 改为新目录。如果当前 MCP server 在跑，spcode 会自动重启它以应用新 `--path` 参数；之后 LLM 调用的 `codegraph_explore` 默认在新目录下操作。
 
-## AGENTS.md 管理
-
-AGENTS.md 是 OpenCode 提出的项目级 LLM 指令文件，功能类似 Cursor 的 Rules 或 Claude Code 的 CLAUDE.md。
-
-### 工作原理
-
-1. `/agentsmd init <dir>` - 扫描目录结构 + 关键文件，调 LLM 生成 AGENTS.md
-2. `/agentsmd load <dir>` - 读取文件内容到内存，标记当前会话
-3. 后续 LLM 请求中，`@filter.on_llm_request()` 钩子自动将内容追加到 system_prompt
-4. 文件变更自动检测（mtime），缓存自动刷新；`/agentsmd update` 则调 LLM 基于最新目录结构**重新生成**内容
-5. 可使用 `agentsmd_enabled=false` 完全关闭此功能
-
-### init_template 自定义
-
-在配置中填写 `init_template` 可自定义生成 AGENTS.md 时使用的 prompt 模板。留空则使用内置默认模板。
-
 ## Web API (Dashboard 端点)
 
-`v3.6+` 起插件向 AstrBot 注册 Dashboard 消费的 HTTP 端点（挂载前缀 `/spcode`），供前端 Dashboard 实时拉取项目状态、文件树、git 信息。
-
-Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initialize()` 中注册，挂载前缀 `/spcode`。当前共 **38 条路由记录**（36 个唯一路径，`/spcode/docs` 一路径复用 POST/PATCH/DELETE 三方法）：
+以下列出常用接口。完整列表见 tools/webapi/__init__.py 中的 ROUTES。Dashboard 的会话请求必须携带 umo，由本体验证归属。Git 和工作区文件操作使用本体解析的当前工作目录，管理员可在 Git 侧边栏通过 worktree 指定同仓库的已登记工作树，仅对该次请求生效。子目录项目保留相对路径。过期或越权请求返回 403。
 
 | 端点 | 方法 | 用途 | 关键参数 |
 |------|------|------|---------|
-| `/spcode/project-status` | GET | 当前加载项目状态 | `umo?` |
-| `/spcode/git-worktrees` | GET | 列出 worktree | `umo?` |
-| `/spcode/git-diff` | GET | 工作区 diff（ETag/304） | `umo?`, `worktree?` |
-| `/spcode/git-status` | GET | 工作区状态（branch/upstream/staged/unstaged/untracked，ETag/304） | `umo?`, `worktree?` |
-| `/spcode/git-log` | GET | git 历史（8 字段标准粒度，ETag/304），commits[].tags / resolved_ref | `umo?`, `worktree?`, `n?`, `ref?`, `path?`, `author?`, `since?`, `until?`, `grep?` |
-| `/spcode/git-show` | GET | 某 ref 修改的文件列表（name-status+numstat），可选单文件 patch | `umo?`, `worktree?`, `ref`(默认 `HEAD`), `max_files?`(≤2000), `path?` |
-| `/spcode/git-stats` | GET | 仓库变更统计（按日聚合 + 热点文件 topN + totals + 范围），供 Dashboard stats 面板 | `umo?`, `worktree?`, `ref?`(默认 `HEAD`), `max_commits?`(≤2000), `top_files?`(≤100), `since?`, `until?` |
-| `/spcode/git-file` | GET | 给定 ref 下某文件的完整内容（blob，≤1MB，no-store） | `umo?`, `worktree?`, `ref`(默认 `HEAD`), `path` |
-| `/spcode/git-file-diff` | GET | 单文件任意两版本比较（from→to patch + from 侧全文，ETag 内容寻址/immutable） | `umo?`, `worktree?`, `from`, `to`, `path` |
-| `/spcode/git-file-export` | POST | 历史版本 blob 导出到 `data/plugin_data/astrbot_plugin_spcode_toolkit/temp/git-history/<sha7>/`，返回绝对路径（供核心 open-file 打开；同目标覆盖） | body: `{path, ref, umo?, worktree?}` |
-| `/spcode/git-branches` | GET | 列出 branch（local+remote）+current+default（ETag/304），响应含 tags 列表 | `umo?`, `worktree?` |
+| `/spcode/git-diff` | GET | 工作区 diff（ETag/304） | `umo`, `worktree?` |
+| `/spcode/git-status` | GET | 工作区状态（branch/upstream/staged/unstaged/untracked，ETag/304） | `umo`, `worktree?` |
+| `/spcode/git-log` | GET | git 历史（8 字段标准粒度，ETag/304），commits[].tags / resolved_ref | `umo`, `worktree?`, `n?`, `ref?`, `path?`, `author?`, `since?`, `until?`, `grep?` |
+| `/spcode/git-show` | GET | 某 ref 修改的文件列表（name-status+numstat），可选单文件 patch | `umo`, `worktree?`, `ref`(默认 `HEAD`), `max_files?`(≤2000), `path?` |
+| `/spcode/git-stats` | GET | 仓库变更统计（按日聚合 + 热点文件 topN + totals + 范围），供 Dashboard stats 面板 | `umo`, `worktree?`, `ref?`(默认 `HEAD`), `max_commits?`(≤2000), `top_files?`(≤100), `since?`, `until?` |
+| `/spcode/git-file` | GET | 给定 ref 下某文件的完整内容（blob，≤1MB，no-store） | `umo`, `worktree?`, `ref`(默认 `HEAD`), `path` |
+| `/spcode/git-file-diff` | GET | 单文件任意两版本比较（from→to patch + from 侧全文，ETag 内容寻址/immutable） | `umo`, `worktree?`, `from`, `to`, `path` |
+| `/spcode/git-file-export` | POST | 历史版本 blob 导出到 `data/plugin_data/astrbot_plugin_spcode_toolkit/temp/git-history/<account-hash>/<sha7>/`，返回绝对路径（供核心 open-file 打开；同目标覆盖） | body: `{path, ref, umo, worktree?}` |
+| `/spcode/git-branches` | GET | 列出 branch（local+remote）+current+default（ETag/304），响应含 tags 列表 | `umo`, `worktree?` |
 | `/spcode/git-branch-create` | POST | 从 HEAD/指定 start_point 创建 branch | body: `{name, start_point?, force?}` |
 | `/spcode/git-branch-delete` | POST | 删除 branch（`-d` 仅 merged，`-D` 含 unmerged；硬禁 current/main） | body: `{name, force?=false}` |
 | `/spcode/git-branch-switch` | POST | git switch `<name>`（支持 create/detach/force 跨字段） | body: `{name, create?=false, start_point?, force?=false, detach?=false}` |
@@ -448,26 +396,22 @@ Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initial
 | `/spcode/git-stage` | POST | git add（指定文件 or all，互斥） | body: `{files:[…]}` \| `{all:true}` |
 | `/spcode/git-unstage` | POST | git reset HEAD（指定文件 or all，互斥） | body: `{files:[…]}` \| `{all:true}` |
 | `/spcode/git-commit` | POST | git commit（严格最小，仅 message） | body: `{message:"…"}` |
-| `/spcode/file-browser` | GET | 读取文件内容 / 列出单层目录 | `umo?`, `path`, `worktree?`, `if_none_match?` |
-| `/spcode/file-binary` | GET | 读取白名单文件（PDF/DOCX/XLSX/CSV/MD）原始字节流，支持 `?ref=` 历史版本，no-store（供 Dashboard BinaryPreview） | `umo?`, `path`, `ref?`(默认 `HEAD`), `worktree?` |
-| `/spcode/file-search` | POST | 项目内按内容搜索（python_ripgrep） | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo?, worktree?}` |
-| `/spcode/file-name-search` | POST | 项目内按文件名（basename）匹配 | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo?, worktree?}` |
-| `/spcode/file-restore` | POST | 恢复文件相对 index/HEAD 的改动（scope 自动检测） | body: `{file, umo?, worktree?}` |
-| `/spcode/file-discard-hunk` | POST | 按 hunk 丢弃工作区改动（unified diff 文本入参，`git apply --reverse`） | body: `{file, patch_text, umo?, worktree?}` |
-| `/spcode/file-write` | POST | 保存任意 repo 文本文件（不限扩展名；upsert：不存在则新建并自动建父目录，响应带 `created` 标志） | body: `{path, content, umo?, worktree?}` |
-| `/spcode/file-rename` | POST | 同目录重命名任意 repo 文件（不限扩展名；`new_name` 须为纯文件名；目标已存在 `file_exists`，源缺失 `file_not_found`） | body: `{path, new_name, umo?, worktree?}` |
-| `/spcode/file-remove` | POST | 删除任意 repo 文件（不限扩展名；仅文件，目录拒绝；源缺失 `file_not_found`） | body: `{path, umo?, worktree?}` |
+| `/spcode/file-browser` | GET | 读取文件内容 / 列出单层目录 | `umo`, `path`, `worktree?`, `if_none_match?` |
+| `/spcode/file-binary` | GET | 读取白名单文件（PDF/DOCX/XLSX/CSV/MD）原始字节流，支持 `?ref=` 历史版本，no-store（供 Dashboard BinaryPreview） | `umo`, `path`, `ref?`(默认 `HEAD`), `worktree?` |
+| `/spcode/file-search` | POST | 项目内按内容搜索（python_ripgrep） | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo, worktree?}` |
+| `/spcode/file-name-search` | POST | 项目内按文件名（basename）匹配 | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo, worktree?}` |
+| `/spcode/file-restore` | POST | 恢复文件相对 index/HEAD 的改动（scope 自动检测） | body: `{file, umo, worktree?}` |
+| `/spcode/file-discard-hunk` | POST | 按 hunk 丢弃工作区改动（unified diff 文本入参，`git apply --reverse`） | body: `{file, patch_text, umo, worktree?}` |
+| `/spcode/file-write` | POST | 保存任意 repo 文本文件（不限扩展名；upsert：不存在则新建并自动建父目录，响应带 `created` 标志） | body: `{path, content, umo, worktree?}` |
+| `/spcode/file-rename` | POST | 同目录重命名任意 repo 文件（不限扩展名；`new_name` 须为纯文件名；目标已存在 `file_exists`，源缺失 `file_not_found`） | body: `{path, new_name, umo, worktree?}` |
+| `/spcode/file-remove` | POST | 删除任意 repo 文件（不限扩展名；仅文件，目录拒绝；源缺失 `file_not_found`） | body: `{path, umo, worktree?}` |
 | `/spcode/file-remove/restore` | POST | 从系统回收站恢复被 send2trash 删除的文件/目录（**旧核心回退路径**；新核心由内核 `POST /chat/file-changes/restore-removed` 接管） | body: `{path}` |
-| `/spcode/git-worktree-add` | POST | 新建 git worktree（CLI 旗标平铺） | body: `{path, branch?, create?, force?, detach?, base?}` |
-| `/spcode/git-worktree-remove` | POST | 删除 git worktree（硬禁 main，locked 拒，`force=true` 跳过 dirty） | body: `{path, force?}` |
-| `/spcode/git-worktree-lock` | POST | 锁定 git worktree（可选 `--reason`），main 允许但 git 自身拒绝 | body: `{path, reason?}` |
-| `/spcode/git-worktree-unlock` | POST | 解锁 git worktree，main 允许但 git 自身拒绝 | body: `{path}` |
 | `/spcode/codegraph-status` | GET | codegraph MCP 运行状态 | - |
-| `/spcode/vivado-status` | GET | vivado MCP 运行状态快照（enabled / mcp_running / vivado_path / sessions / degraded） | `umo?` |
-| `/spcode/btw` | POST | 一次性独立 LLM 请求（顺便问问）：复用当前会话历史命中 prefix cache，不回写历史，无工具，纯文本输出 | body: `{prompt, umo?, provider_id?}`  # provider_id 可选,指定 LLM provider 实例 |
-| `/spcode/docs` | POST | 创建 / 覆盖 docs 文件（upsert 到工作区） | body: `{umo?, worktree?, path, content}` |
-| `/spcode/docs` | PATCH | 重命名 docs 文件（纯文件系统 mv） | body: `{umo?, worktree?, path, new_path}` |
-| `/spcode/docs` | DELETE | 从工作区删除 docs 文件（unlink） | body: `{umo?, worktree?, path}` |
+| `/spcode/vivado-status` | GET | vivado MCP 运行状态快照（enabled / mcp_running / vivado_path / sessions / degraded） | `umo` |
+| `/spcode/btw` | POST | 一次性独立 LLM 请求（顺便问问）：复用当前会话历史命中 prefix cache，不回写历史，无工具，纯文本输出 | body: `{prompt, umo, provider_id?}`  # provider_id 可选,指定 LLM provider 实例 |
+| `/spcode/docs` | POST | 创建 / 覆盖 docs 文件（upsert 到工作区） | body: `{umo, worktree?, path, content}` |
+| `/spcode/docs` | PATCH | 重命名 docs 文件（纯文件系统 mv） | body: `{umo, worktree?, path, new_path}` |
+| `/spcode/docs` | DELETE | 从工作区删除 docs 文件（unlink） | body: `{umo, worktree?, path}` |
 
 **统一响应 envelope**：
 
@@ -483,10 +427,9 @@ Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initial
 失败时 `success=false` + `reason=<ReasonCode 字符串>`，见 `AGENTS.md` 的 ReasonCode 集中表。
 
 **共享约束：**
-- 所有写端点（除 `git-init`）共享 5 步前置校验 `_git_endpoint_preflight`（feature flag / project loaded / worktree 安全 / directory 存在 / git repo）
+- 所有写端点（除 `git-init`）共享前置校验 `_git_endpoint_preflight`（核对本体工作目录、目录可用性和 Git 仓库）
 - `git-init` 是**唯一**完全豁免 preflight 的写端点（需在空目录/非空目录上 `git init`，走独立的 `_git_init_preflight`）
 - 文件路径必须经过 4 步防御 `_validate_repo_relative_file`：含 `..` / 绝对路径 / `.git/` 段 / symlink 越界 → `path_unsafe`
-- `?worktree=` 参数沿用 6 步防御链，git-common-dir 不匹配 → `worktree_invalid`
 - commit message 上限 8192 字符；空 / 超长 / 非 str → `invalid_message`
 - 单次请求文件数 ≤ 100
 - commit 失败按 stderr 关键字符串映射为 4 类：`hook_rejected` / `identity_not_set` / `nothing_to_commit` / `git_error`
@@ -521,7 +464,7 @@ astrbot_plugin_spcode_toolkit/
 │
 └── tools/                        # 工具实现层（子包化，PR-0~PR-7 拆分自 main.py）
     ├── __init__.py
-    ├── _helpers.py               # [内部] run_cmd / unwrap / proposal_reply / run_sync / _is_valid_ref_name / _validate_worktree_param
+    ├── _helpers.py               # [内部] run_cmd / unwrap / proposal_reply / run_sync / _is_valid_ref_name
     ├── _config.py                # [内部] 配置读取辅助
     ├── _config_filter.py         # [内部] enabled_tools 过滤逻辑 + 快捷组名展开（ALL_TOOL_NAMES / filter_enabled_tools）
     ├── _path_safety.py           # [内部] 统一路径安全校验（系统黑名单 + 用户黑名单）
@@ -530,23 +473,12 @@ astrbot_plugin_spcode_toolkit/
     ├── _guidance_text.py         # [内部] system_prompt 注入指引文本常量
     ├── _stats.py                 # [内部] 统计辅助
     │
-    ├── agentsmd/                 # AGENTS.md 生成/扫描/注入子系统
-    │   ├── __init__.py           #   AgentsmdSubsystem facade
-    │   ├── _core.py
-    │   ├── _handlers.py          #   on_llm_request 注入逻辑
-    │   └── _state.py             #   per-umo state
-    │
+    ├── assistant_comments.py      # 源文件评论定位
     ├── codegraph/                # codegraph MCP + 命令管理子系统
     │   ├── __init__.py           #   CodegraphManager / bootstrap_mcp / shutdown_mcp / state
     │   ├── bootstrap.py          #   MCP server 启动 + 配置构造
     │   ├── manager.py            #   /codegraph init/uninit/set handler
     │   └── state.py              #   模块级状态（task 引用 + per-dir lock）
-    │
-    ├── project/                  # /project load/unload/status 子系统
-    │   ├── __init__.py           #   ProjectManager facade
-    │   ├── manager.py            #   命令分发 + 状态查询
-    │   ├── pipeline.py           #   load/unload 流水线
-    │   └── state.py              #   per-umo 已加载项目 state
     │
     ├── security/                 # L1 管理员鉴权
     │   ├── __init__.py           #   check_is_admin 导出
@@ -575,8 +507,6 @@ astrbot_plugin_spcode_toolkit/
     └── webapi/                   # Web API 层（79 条路由，每端点一文件）
         ├── __init__.py           #   ROUTES 路由表 + HANDLERS 别名 + _wrap() 适配器 + register_webapi_routes()
         ├── _helpers.py           #   ReasonCode / _make_envelope / _git_endpoint_preflight / _validate_repo_relative_file / _run_git_async / _JSONResponseCompat / _compute_git_etag / _compute_porcelain_diffs / _git_init_preflight
-        ├── project_status.py     #   GET    /spcode/project-status
-        ├── git_worktrees.py      #   GET    /spcode/git-worktrees
         ├── git_diff.py           #   GET    /spcode/git-diff
         ├── git_status.py         #   GET    /spcode/git-status          (v2.13)
         ├── git_log.py            #   GET    /spcode/git-log             (v3.7)
@@ -600,24 +530,20 @@ astrbot_plugin_spcode_toolkit/
         ├── file_discard_hunk.py  #   POST   /spcode/file-discard-hunk   (v2.16.0)
         ├── file_search.py        #   POST   /spcode/file-search         (v2.15.0)
         ├── file_name_search.py   #   POST   /spcode/file-name-search    (v2.15.0)
-        ├── git_worktree_add.py   #   POST   /spcode/git-worktree-add    (v2.14.0)
-        ├── git_worktree_remove.py#   POST   /spcode/git-worktree-remove (v2.14.0)
-        ├── git_worktree_lock.py  #   POST   /spcode/git-worktree-lock   (v2.14.0)
-        ├── git_worktree_unlock.py#   POST   /spcode/git-worktree-unlock (v2.14.0)
         └── docs_crud.py          #   POST/PATCH/DELETE /spcode/docs     (spec B)
 ```
 
 ### 架构分层
 
-1. **入口层** `main.py`：在 AstrBot 启动时被加载；注册 AstrBot 工具（供 LLM 调用）+ 命令（`/codegraph`(+别名 `/cg`)、`/agentsmd`、`/project`、`/vivado`）+ 多个 `@filter.on_llm_request()` 钩子（AGENTS.md 注入、codegraph 指引、todo/file_remove/code_check/code_format 指引、vivado 指引、L1 鉴权）；读取 `_conf_schema.json` 配置；**L1 鉴权**：整个 spcode 工具箱为管理员工具集，非管理员不可见任何工具
+1. **入口层** `main.py`：在 AstrBot 启动时被加载；注册 AstrBot 工具（供 LLM 调用）+ 命令（`/codegraph`(+别名 `/cg`)、`/vivado`）+ 多个 `@filter.on_llm_request()` 钩子（codegraph 指引、todo/file_remove/code_check/code_format 指引、vivado 指引、L1 鉴权）；读取 `_conf_schema.json` 配置；**L1 鉴权**：整个 spcode 工具箱为管理员工具集，非管理员不可见任何工具
 
 2. **工具层** `tools/`（PR-0~PR-7 拆分自 main.py，子包化）：
    - `function_tools/` - 7 个 LLM FunctionTool 类，一文件一工具，`ALL_TOOL_CLASSES` 集中注册表
-   - `agentsmd/` / `codegraph/` / `vivado/` / `project/` / `security/` / `llm_inject/` - 各业务子系统
+   - `codegraph/` / `vivado/` / `security/` / `llm_inject/` - 各业务子系统
    - 下划线前缀模块（`_xxx.py`）：内部模块，不直接注册为 AstrBot 工具
    - 顶层 `xxx.py`（如 `code_check.py`、`file_remove.py`）：legacy 业务实现入口，被 function_tools/ 引用
 
-3. **Web API 层** `tools/webapi/`（v3.6+ 自 main.py 拆出；当前 38 条路由记录 / 36 个唯一路径）：
+3. **Web API 层** `tools/webapi/`（v3.6+ 自 main.py 拆出）：
    - 每个端点一个文件，handler 命名固定为 `async def handle(plugin, ...) -> dict`（`docs_crud.py` 例外，一文件承载三方法）
    - `__init__.py` 拥有 `ROUTES` 路由表 + `HANDLERS` 别名表 + `_wrap()` 适配器 + `register_webapi_routes()`
    - `main.py.initialize()` 调用一次 `register_webapi_routes(self)` 注册全部路由
@@ -666,7 +592,6 @@ return `absolute_path_required`. Directories use the existing `type: directory`
 shape with resolved absolute entry paths, `entry_count`, `max_entries`,
 `truncated` and `reason`; the 1000-entry display limit and permission errors
 remain explicit. Directory responses also use `no-store`. Home and drive
-selection reuse `/spcode/home-directory` and `/spcode/drives`.
 
 This is a WebUI read contract, not an Agent tool or a change to project-relative
 write/Git contracts. The legacy file-browser mode is unchanged. ChatUI links
@@ -679,7 +604,7 @@ characters must be percent-encoded. File references currently preview read-only.
 
 `GET /spcode/file-binary?scope=host&path=<host-absolute-path>` uses the same
 Dashboard-authenticated extension channel for manual current-disk previews.
-It needs no project or `umo`; `ref` and `worktree` are rejected with HTTP 400
+Supply the authenticated session origin. `ref` and `worktree` are rejected with HTTP 400
 `invalid_param` to keep the host and Git contracts separate. Relative paths
 return HTTP 400 `absolute_path_required`. The target is resolved under host
 account permissions; only regular files are read. The existing `MIME_BY_EXT`
@@ -707,7 +632,7 @@ navigation continues to use `file-browser`'s decoded text and 5 MiB limit.
 Agent tools and the legacy project-relative `/spcode/file-write` upsert API.
 It accepts `{path: <absolute host path>, content: <text>, base_revision: <SHA256>}`.
 The revision returned by `file-browser?scope=host` hashes the actual raw bytes
-read. No loaded project, UMO or Agent permission change is involved. Nonempty
+read. Provide the current chat UMO. This action leaves Agent permissions unchanged. Nonempty
 `worktree` and `ref` are rejected; the target must already be a regular file.
 Text/output is bounded to 5 MiB; the WebUI retains its 2 MiB editing limit.
 

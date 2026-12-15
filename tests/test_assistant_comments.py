@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from tools.project.assistant_comments import collect_assistant_comments
+from tools.assistant_comments import collect_assistant_comments
 from tools.webapi.file_browser import _build_file_response
 
 

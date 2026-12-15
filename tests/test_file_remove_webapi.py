@@ -9,14 +9,13 @@ pattern (real git repo in tmp_path + _make_plugin).
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.conftest import _make_plugin
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import file_remove as _frm
 
 pytestmark = pytest.mark.asyncio
@@ -37,7 +36,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 # ── happy path ──────────────────────────────────────────────────

@@ -6,12 +6,11 @@ Spec: docs/superpowers/specs/2026-07-11-document-manager-backend-design.md §3.2
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import docs_crud as _dc
 
 from tests.conftest import _make_plugin
@@ -34,7 +33,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 # ── POST ─────────────────────────────────────────────────────────
@@ -222,20 +221,9 @@ async def test_post_rejects_parent_traversal(plugin: Any, tmp_path: Path) -> Non
 
 
 async def test_post_no_project_loaded(plugin: Any) -> None:
-    _proj_state.reset()
+    workspaces.reset()
     result = await _dc.handle_post_docs(plugin, body={"path": "x.md", "content": "y"})
     assert result["data"]["reason"] == "no_project_loaded"
-
-
-async def test_post_feature_disabled(plugin: Any, tmp_path: Path) -> None:
-    _init_git_repo(tmp_path)
-    _load_project(plugin, "u:m", str(tmp_path))
-    plugin._config["agentsmd_enabled"] = False
-
-    result = await _dc.handle_post_docs(
-        plugin, umo="u:m", body={"path": "x.md", "content": "y"}
-    )
-    assert result["data"]["reason"] == "feature_disabled"
 
 
 # ── PATCH ─────────────────────────────────────────────────────────
@@ -420,7 +408,7 @@ async def test_delete_rejects_parent_traversal(plugin: Any, tmp_path: Path) -> N
 
 
 async def test_delete_no_project_loaded(plugin: Any) -> None:
-    _proj_state.reset()
+    workspaces.reset()
     result = await _dc.handle_delete_docs(plugin, body={"path": "x.md"})
     assert result["data"]["reason"] == "no_project_loaded"
 

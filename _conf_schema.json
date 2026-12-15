@@ -12,7 +12,7 @@
       "file_compare",
       "todo_list"
     ],
-    "hint": "默认全部禁用。todo_list 勾选后启用 todo_manage(覆盖 6 个 action)。codegraph 和 agentsmd 由下方独立开关控制。code_format 是写入工具(会修改文件),plan 模式下默认被禁用。"
+    "hint": "默认全部禁用。todo_list 勾选后启用 todo_manage(覆盖 6 个 action)。codegraph 由下方独立开关控制。code_format 是写入工具(会修改文件),plan 模式下默认被禁用。"
   },
   "allowed_ids": {
     "description": "额外允许使用本插件的用户 ID",
@@ -231,40 +231,9 @@
       }
     }
   },
-  "branch_state_inherit_enabled": {
-    "description": "分支会话自动继承会话状态",
-    "hint": "ChatUI 分支会话首次触发 LLM 请求时,自动从源会话深拷贝已加载项目 / AGENTS.md / worktree 激活状态,使 system 注入与源会话一致(provider 前缀缓存命中)。关闭后分支会话需重新 /project load 与 /agentsmd load。",
-    "type": "bool",
-    "default": true
-  },
-  "agentsmd": {
-    "description": "AGENTS.md — 项目级 LLM 指令文件管理(/agentsmd 命令组)",
-    "hint": "动态注入 AGENTS.md 到 LLM 系统提示词,支持自动生成/加载/卸载/更新。",
-    "type": "object",
-    "items": {
-      "agentsmd_enabled": {
-        "description": "启用 AGENTS.md 管理",
-        "hint": "设为 false 则 /agentsmd 命令和 LLM 注入均不生效。",
-        "type": "bool",
-        "default": true
-      },
-      "init_template": {
-        "description": "AGENTS.md 初始生成模板",
-        "hint": "用于 /agentsmd init 时调 LLM 的 prompt。留空用默认模板。",
-        "type": "text",
-        "default": ""
-      },
-      "agentsmd_max_chars": {
-        "description": "AGENTS.md 自动生成长度上限（字符数）",
-        "hint": "仅约束 /agentsmd init 与 update 的自动生成；手工编辑的文件不受限制。0 = 不限制。",
-        "type": "int",
-        "default": 10000
-      }
-    }
-  },
   "git_diff": {
     "description": "git_diff — /spcode/git-diff 端点配置",
-    "hint": "返回当前会话已载入项目的未暂存 git diff 给本地 dashboard。",
+    "hint": "返回当前会话工作目录的未暂存 git diff 给本地 dashboard。",
     "type": "object",
     "items": {
       "git_path": {

@@ -71,7 +71,6 @@ def resolve_project_path(
         require_code_files: True=要求目录下至少存在一个代码文件
             (CODE_FILE_EXTENSIONS 白名单中的后缀)。仅在 init=True 时生效,
             uninit 时忽略(允许对空目录/无代码目录 uninit)。/codegraph init
-            通过此参数对齐 /agentsmd init|load 的代码项目检测语义。
 
     Returns:
         Path: 解析后的绝对路径

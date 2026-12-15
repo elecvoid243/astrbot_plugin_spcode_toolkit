@@ -28,9 +28,8 @@ import pytest  # noqa: E402
 
 def _make_plugin():
     plugin = MagicMock()
-    plugin._config = {"agentsmd_enabled": True, "codegraph_enabled": True}
+    plugin._config = {"codegraph_enabled": True}
     plugin._git_binary.return_value = "git"
-    plugin.get_loaded_project.return_value = {"directory": "/repo"}
     return plugin
 
 
@@ -106,7 +105,12 @@ class TestContinueValidation:
             if "rev-parse" in args and "HEAD" in args:
                 return {"ok": True, "stdout": "sha456\n", "stderr": "", "code": 0}
             if "log" in args:
-                return {"ok": True, "stdout": "Merge branch 'x'\n", "stderr": "", "code": 0}
+                return {
+                    "ok": True,
+                    "stdout": "Merge branch 'x'\n",
+                    "stderr": "",
+                    "code": 0,
+                }
             if "show" in args:
                 return {"ok": True, "stdout": "a.py\n", "stderr": "", "code": 0}
             return {"ok": True, "stdout": "", "stderr": "", "code": 0}
@@ -125,13 +129,23 @@ class TestContinueValidation:
                 new_callable=AsyncMock,
                 return_value=[],
             ),
-            patch("tools.webapi.git_conflict_continue._run_git_async", side_effect=mock_run),
+            patch(
+                "tools.webapi.git_conflict_continue._run_git_async",
+                side_effect=mock_run,
+            ),
             patch(
                 "tools.webapi.git_conflict_continue._read_post_mutation_branch_state",
                 new_callable=AsyncMock,
-                return_value={"branches": [], "total": 0, "current": "main", "detached": False},
+                return_value={
+                    "branches": [],
+                    "total": 0,
+                    "current": "main",
+                    "detached": False,
+                },
             ),
-            patch("tools.webapi.git_conflict_continue._build_git_env", return_value=None),
+            patch(
+                "tools.webapi.git_conflict_continue._build_git_env", return_value=None
+            ),
         ):
             mock_pf.return_value = (
                 None,

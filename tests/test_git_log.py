@@ -7,14 +7,13 @@ Spec: docs/superpowers/specs/2026-06-23-git-stage-untage-commit-log-design.md §
 from __future__ import annotations
 import os
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.conftest import _make_plugin, make_web_request_mock
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_log as _gl
 
 pytestmark = pytest.mark.asyncio
@@ -48,7 +47,7 @@ def _init_git_repo(path: Path, n_commits: int = 3) -> list[str]:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 def _call_with_query(monkeypatch, plugin, **query):
@@ -148,7 +147,7 @@ async def test_log_invalid_param_too_long_ref(monkeypatch, plugin, tmp_path: Pat
 
 async def test_log_no_project_loaded(monkeypatch, plugin):
     """无 umo + state 空 → no_project_loaded。"""
-    _proj_state.reset()
+    workspaces.reset()
     result = await _call_with_query(monkeypatch, plugin)
     assert result["data"]["loaded"] is False
     assert result["data"]["reason"] == "no_project_loaded"
@@ -197,13 +196,6 @@ async def test_log_sha_format_full_fields(monkeypatch, plugin, tmp_path: Path):
     assert "files" in commit["shortstat"]
     assert "additions" in commit["shortstat"]
     assert "deletions" in commit["shortstat"]
-
-
-async def test_log_feature_disabled(monkeypatch, plugin):
-    """feature flag false → feature_disabled。"""
-    plugin._config["agentsmd_enabled"] = False
-    result = await _call_with_query(monkeypatch, plugin)
-    assert result["data"]["reason"] == "feature_disabled"
 
 
 async def test_log_invalid_param_non_int_n(monkeypatch, plugin, tmp_path: Path):
@@ -584,7 +576,9 @@ async def test_log_grep_matches_subject_and_body(monkeypatch, plugin, tmp_path: 
     assert result["data"]["commits"][0]["subject"].startswith("commit 1:")
 
     # body 命中:"Detailed body for commit 2"
-    result = await _call_with_query(monkeypatch, plugin, grep="detailed body for commit 2")
+    result = await _call_with_query(
+        monkeypatch, plugin, grep="detailed body for commit 2"
+    )
     assert result["data"]["count"] == 1
     assert result["data"]["commits"][0]["subject"].startswith("commit 2:")
 
@@ -756,8 +750,7 @@ async def test_classify_log_failure_unknown_revision_is_not_found():
 async def test_classify_log_failure_short_object_id_is_ambiguous():
     """只有 ``short object ID ... is ambiguous`` → ref_ambiguous。"""
     assert (
-        _gl._classify_log_failure(_SHORT_OBJECT_ID_AMBIGUOUS_STDERR)
-        == "ref_ambiguous"
+        _gl._classify_log_failure(_SHORT_OBJECT_ID_AMBIGUOUS_STDERR) == "ref_ambiguous"
     )
 
 
@@ -794,7 +787,9 @@ def _append_chinese_commit(path: Path, message: str, author: str | None = None) 
             "GIT_AUTHOR_NAME": author,
             "GIT_COMMITTER_NAME": author,
         }
-    subprocess.run(["git", "commit", "-q", "-m", message], cwd=path, check=True, env=env)
+    subprocess.run(
+        ["git", "commit", "-q", "-m", message], cwd=path, check=True, env=env
+    )
 
 
 async def test_log_chinese_grep_returns_latin1_safe_etag(
@@ -842,13 +837,13 @@ async def test_log_etag_differs_between_distinct_chinese_keywords(
 
     etags: list[str] = []
     for kw in ("登录", "注销"):
-        monkeypatch.setattr(
-            web, "request", make_web_request_mock(query={"grep": kw})
-        )
+        monkeypatch.setattr(web, "request", make_web_request_mock(query={"grep": kw}))
         r = await _gl.handle(plugin)
         etags.append(r.headers.get("etag", ""))
     assert etags[0] and etags[1]
-    assert etags[0] != etags[1], f"different keywords must yield different ETags: {etags}"
+    assert etags[0] != etags[1], (
+        f"different keywords must yield different ETags: {etags}"
+    )
 
 
 async def test_log_chinese_author_filter(monkeypatch, plugin, tmp_path: Path):
@@ -859,9 +854,7 @@ async def test_log_chinese_author_filter(monkeypatch, plugin, tmp_path: Path):
     _append_chinese_commit(tmp_path, "chinese author commit", author="张三")
     _load_project(plugin, "u:m", str(tmp_path))
 
-    monkeypatch.setattr(
-        web, "request", make_web_request_mock(query={"author": "张三"})
-    )
+    monkeypatch.setattr(web, "request", make_web_request_mock(query={"author": "张三"}))
     r = await _gl.handle(plugin)
     data = r["data"]
     assert data["loaded"] is True

@@ -6,11 +6,10 @@ Author: elecvoid243
 
 import asyncio
 import subprocess
-import time as _time
 
 
 from tests.conftest import _make_plugin  # noqa: F401
-from tools.project import state as _state
+from tests import workspaces
 from tools.webapi._helpers import ReasonCode
 from tools.webapi import git_branches
 
@@ -41,13 +40,13 @@ def test_branches_not_a_git_repo(tmp_path):
     target = tmp_path / "notgit"
     target.mkdir()
     umo = "test:branches:nogit"
-    _state.put(umo, {"directory": str(target), "loaded_at": 1.0})
+    workspaces.select(umo, str(target))
     try:
         plugin = _make_plugin()
         result = _run(git_branches.handle(plugin, umo=umo))
         assert result["data"]["reason"] == ReasonCode.NOT_A_GIT_REPO
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 def test_branches_worktree_invalid(tmp_path, existing_repo):
@@ -56,13 +55,13 @@ def test_branches_worktree_invalid(tmp_path, existing_repo):
     other_repo.mkdir()
     subprocess.run(["git", "init", "-q", str(other_repo)], check=True)
     umo = "test:branches:cross"
-    _state.put(umo, {"directory": str(existing_repo), "loaded_at": 1.0})
+    workspaces.select(umo, str(existing_repo))
     try:
         plugin = _make_plugin()
         result = _run(git_branches.handle(plugin, umo=umo, worktree=str(other_repo)))
         assert result["data"]["reason"] == ReasonCode.WORKTREE_INVALID
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 # ── happy path ─────────────────────────────────────────────
@@ -183,12 +182,12 @@ def _setup_repo_with_remote(tmp_path):
 
 def test_branches_etag_changes_after_upstream_track_change(tmp_path):
     """v3.6 修复: remote push 后 upstream_track 变化 → ETag 必须变。"""
-    from tools.project import state as _state
+    from tests import workspaces
     from unittest.mock import patch
 
     local_repo, remote_repo = _setup_repo_with_remote(tmp_path)
     umo = "test:branches:upstream"
-    _state.put(umo, {"directory": str(local_repo), "loaded_at": _time.time()})
+    workspaces.select(umo, str(local_repo))
     try:
         plugin = _make_plugin()
 
@@ -292,14 +291,14 @@ def test_branches_etag_changes_after_upstream_track_change(tmp_path):
             f"{main_after['upstream_track']!r}"
         )
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 def test_branches_etag_no_upstream_change_keeps_cache(tmp_path):
     """无 upstream_track 变化时, ETag 应保持稳定(证明修复未引入误命中)。"""
     local_repo, _ = _setup_repo_with_remote(tmp_path)
     umo = "test:branches:stable"
-    _state.put(umo, {"directory": str(local_repo), "loaded_at": _time.time()})
+    workspaces.select(umo, str(local_repo))
     try:
         plugin = _make_plugin()
         r1 = _run(git_branches.handle(plugin, umo=umo))
@@ -310,7 +309,7 @@ def test_branches_etag_no_upstream_change_keeps_cache(tmp_path):
             f"无任何变化时 ETag 应当稳定,却变化了: {etag1!r} vs {etag2!r}"
         )
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 # ── v2.24 (2026-08-16) ETag 感知 remote 配置变化 ─────────────
@@ -345,12 +344,12 @@ def test_branches_returns_configured_remotes(loaded_umo, existing_repo):
 
 def test_branches_etag_changes_after_remote_add(tmp_path):
     """v2.24 修复: ``git remote add`` 后 ETag 必须变 + remotes 更新。"""
-    from tools.project import state as _state
+    from tests import workspaces
     from unittest.mock import patch
 
     local_repo, _ = _setup_repo_with_remote(tmp_path)
     umo = "test:branches:remoteadd"
-    _state.put(umo, {"directory": str(local_repo), "loaded_at": _time.time()})
+    workspaces.select(umo, str(local_repo))
     try:
         plugin = _make_plugin()
 
@@ -391,7 +390,7 @@ def test_branches_etag_changes_after_remote_add(tmp_path):
             f"remotes 字段应包含新远端: {r2['data']['remotes']!r}"
         )
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 # ── 解析器 ────────────────────────────────────────────────
@@ -453,12 +452,12 @@ def test_branches_response_includes_tags(existing_repo):
         check=True,
     ).stdout.strip()
     umo = "test:branches:tags"
-    _state.put(umo, {"directory": str(existing_repo), "loaded_at": 1.0})
+    workspaces.select(umo, str(existing_repo))
     try:
         plugin = _make_plugin()
         result = _run(git_branches.handle(plugin, umo=umo))
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
     tags = {t["name"]: t for t in result["data"]["tags"]}
     assert tags["v1.0.0"] == {"name": "v1.0.0", "sha": sha, "annotated": False}
@@ -467,12 +466,12 @@ def test_branches_response_includes_tags(existing_repo):
 
 def test_branches_etag_changes_after_tag_create(tmp_path):
     """v2.26.0 修复: ``git tag`` 后 ETag 必须变 + tags 更新。"""
-    from tools.project import state as _state
+    from tests import workspaces
     from unittest.mock import patch
 
     local_repo, _ = _setup_repo_with_remote(tmp_path)
     umo = "test:branches:tagadd"
-    _state.put(umo, {"directory": str(local_repo), "loaded_at": _time.time()})
+    workspaces.select(umo, str(local_repo))
     try:
         plugin = _make_plugin()
 
@@ -500,9 +499,7 @@ def test_branches_etag_changes_after_tag_create(tmp_path):
                 headers={"If-None-Match": etag_before},
             ),
         ):
-            r2 = _run(
-                git_branches.handle(plugin, umo=umo, if_none_match=etag_before)
-            )
+            r2 = _run(git_branches.handle(plugin, umo=umo, if_none_match=etag_before))
         assert r2.status_code == 200, (
             f"v2.26.0 修复失效: tag 新增后命中 {r2.status_code} "
             f"(etag={etag_before!r}); dashboard 持续 304 → "
@@ -518,4 +515,4 @@ def test_branches_etag_changes_after_tag_create(tmp_path):
             f"tags 字段应包含新 tag: {r2['data']['tags']!r}"
         )
     finally:
-        _state.pop(umo)
+        workspaces.reset()

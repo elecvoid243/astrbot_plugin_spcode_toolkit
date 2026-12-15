@@ -199,17 +199,10 @@ class TestHandlerBodyValidation:
     def mock_plugin(self, monkeypatch: pytest.MonkeyPatch, tmp_path) -> Any:
         """Build a minimal plugin + load a fake project."""
         from tests.conftest import _make_plugin
-        from tools.project import state as _proj_state
+        from tests import workspaces
 
         plugin = _make_plugin()
-        # Load a fake project so the handler doesn't fail at no_project_loaded
-        # when reaching step 6+ (we won't reach there in this class).
-        # NOTE: 计划示例代码使用 ``state.set()``,但 tools/project/state.py
-        # 提供的入口是 ``put(umo, info)``(canonical API,与其他 tests 一致)。
-        _proj_state.put(
-            "test-umo",
-            {"directory": str(tmp_path), "loaded_at": 0},
-        )
+        workspaces.select("test-umo", str(tmp_path))
         return plugin
 
     @pytest.fixture
@@ -269,26 +262,12 @@ class TestHandlerBodyValidation:
         assert result["data"]["reason"] == "patch_too_large"
 
     @pytest.mark.asyncio
-    async def test_feature_disabled_agentsmd(
-        self, mock_plugin, patch_web_request, monkeypatch
-    ) -> None:
-        mock_plugin._config["agentsmd_enabled"] = False
-        patch_web_request(
-            {
-                "file": "x.py",
-                "patch_text": "diff --git a/x.py b/x.py\n@@ -1 +1 @@\n-a\n+A\n",
-            }
-        )
-        result = await file_discard_hunk.handle(mock_plugin)
-        assert result["data"]["reason"] == "feature_disabled"
-
-    @pytest.mark.asyncio
     async def test_no_project_loaded(
         self, mock_plugin, patch_web_request, monkeypatch
     ) -> None:
-        from tools.project import state as _proj_state
+        from tests import workspaces
 
-        _proj_state.reset()
+        workspaces.reset()
         patch_web_request(
             {
                 "file": "x.py",
@@ -333,11 +312,11 @@ class TestHandlerFileSafety:
 
     @pytest.fixture
     def mock_plugin_with_repo(self, git_repo, monkeypatch) -> Any:
-        from tools.project import state as _proj_state
+        from tests import workspaces
         from tests.conftest import _make_plugin
 
         plugin = _make_plugin()
-        _proj_state.put("test-umo", {"directory": str(git_repo), "loaded_at": 0})
+        workspaces.select("test-umo", str(git_repo))
         return plugin
 
     @pytest.fixture
@@ -374,16 +353,12 @@ class TestHandlerFileSafety:
         ``Path.is_dir()`` 仍 True。改用"将 state 指向 guaranteed 缺失目录"
         来稳定触发 ``directory_missing``,语义与生产场景一致。
         """
-        from tools.project import state as _proj_state
+        from tests import workspaces
 
         guaranteed_missing = (
-            mock_plugin_with_repo.get_loaded_project("test-umo")["directory"]
-            + "_DELETED_BY_TEST"
+            str(await workspaces.require_chat_workspace()) + "_DELETED_BY_TEST"
         )
-        _proj_state.put(
-            "test-umo",
-            {"directory": guaranteed_missing, "loaded_at": 0},
-        )
+        workspaces.select("test-umo", guaranteed_missing)
         post_body({"file": "main.py", "patch_text": self._valid_patch()})
         result = await file_discard_hunk.handle(mock_plugin_with_repo)
         assert result["data"]["reason"] == "directory_missing"
@@ -395,13 +370,13 @@ class TestHandlerFileSafety:
         """Loaded dir is not a git repo → not_a_git_repo."""
         from astrbot.api import web
         from tests.conftest import _make_plugin
-        from tools.project import state as _proj_state
+        from tests import workspaces
 
         non_git = tmp_path / "non_git"
         non_git.mkdir()
         (non_git / "x.txt").write_text("x")
         plugin = _make_plugin()
-        _proj_state.put("u", {"directory": str(non_git), "loaded_at": 0})
+        workspaces.select("u", str(non_git))
 
         class _Req:
             @staticmethod
@@ -462,9 +437,6 @@ class TestHandlerFileSafety:
             "C:\\Windows",  # 3. Windows 绝对路径
             ".git/HEAD",  # 4. 隐藏目录组件
             "non/existent/dir",  # 5. 不存在
-            # 6. git-common-dir 不匹配 — 需要 mock `_validate_worktree_param` 自身,
-            #    见 patch_check_failed 类比;此处省略(生产代码已覆盖,见
-            #    tools/_helpers.py _validate_worktree_param step 6)。
         ]
         for vector in attack_vectors:
             post_body({"file": "main.py", "worktree": vector, "patch_text": body_patch})
@@ -550,15 +522,12 @@ class TestHandlerGitOps:
     @pytest.fixture
     def plugin(self, git_repo_with_change) -> Any:
         from tests.conftest import _make_plugin
-        from tools.project import state as _proj_state
+        from tests import workspaces
 
         plugin = _make_plugin()
         # NOTE: 计划示例代码使用 ``state.set()``(语法有误,Task 3 已修),
         # 改用 ``put(umo, info)`` canonical API。
-        _proj_state.put(
-            "u",
-            {"directory": str(git_repo_with_change), "loaded_at": 0},
-        )
+        workspaces.select("u", str(git_repo_with_change))
         return plugin
 
     @pytest.fixture
@@ -813,14 +782,11 @@ class TestHandlerGitOps:
     @pytest.fixture
     def mm_plugin(self, tmp_path) -> Any:
         from tests.conftest import _make_plugin
-        from tools.project import state as _proj_state
+        from tests import workspaces
 
         repo = self._make_mm_repo(tmp_path)
         plugin = _make_plugin()
-        _proj_state.put(
-            "u",
-            {"directory": str(repo), "loaded_at": 0},
-        )
+        workspaces.select("u", str(repo))
         return plugin
 
     @pytest.mark.asyncio

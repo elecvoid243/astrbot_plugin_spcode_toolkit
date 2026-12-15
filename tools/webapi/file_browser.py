@@ -379,8 +379,6 @@ async def handle(
     import astrbot.api.web as _aw
 
     raw_path = _aw.request.query.get("path", "")
-    # Host reads are a separate, explicit contract. Legacy project-relative
-    # callers keep their existing behavior and never acquire host write access.
     if _aw.request.query.get("scope") == "host":
         path = Path(raw_path)
         if not raw_path or not path.is_absolute():
@@ -406,10 +404,12 @@ async def handle(
             {"status": "ok", "data": data},
             headers={"Cache-Control": "no-store"},
         )
-    raw_path = raw_path.strip()
-    if not raw_path:
+    if not raw_path.strip():
         return {"status": "ok", "data": _build_error_response("", "path_not_found")}
     path = Path(raw_path)
+    if not path.is_absolute():
+        # The request guard has already verified containment and selected the checkout.
+        path = await _aw.request.require_chat_workspace() / path
     # 不跟随 symlink 的路径校验(spec §7.2):broken symlink 时
     # path.exists() 返回 False,所以**额外**用 path.is_symlink() 检查
     if not path.exists() and not path.is_symlink():

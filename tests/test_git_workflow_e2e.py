@@ -25,14 +25,13 @@ Spec: docs/superpowers/specs/2026-06-23-git-stage-untage-commit-log-design.md §
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.conftest import _make_plugin
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import git_commit as _gc
 from tools.webapi import git_stage as _gs
 from tools.webapi import git_unstage as _gu
@@ -82,7 +81,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 # ──────────────────────────────────────────────────────────────────────

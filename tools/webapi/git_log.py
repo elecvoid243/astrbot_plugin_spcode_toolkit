@@ -55,6 +55,7 @@ def _parse_tristate_bool(raw: str | None) -> bool | None:
         return False
     return None
 
+
 # 11 字段 NUL 分隔 pretty=format 模板
 # %H  full sha | %h short sha | %an author name | %ae author email
 # %cn committer name | %ce committer email
@@ -693,6 +694,7 @@ async def handle(
 
     log_args = list(git_prefix) + [
         "log",
+        "--relative",
         f"--pretty=format:{LOG_FORMAT}",
         "--shortstat",
         f"-n{n + 1}",

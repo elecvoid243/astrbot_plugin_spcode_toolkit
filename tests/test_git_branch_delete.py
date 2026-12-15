@@ -10,7 +10,7 @@ import subprocess
 import pytest
 
 from tests.conftest import _make_plugin  # noqa: F401
-from tools.project import state as _state
+from tests import workspaces
 from tools.webapi._helpers import ReasonCode
 from tools.webapi import git_branch_delete
 
@@ -39,13 +39,13 @@ def test_delete_not_a_git_repo(tmp_path):
     target = tmp_path / "notgit"
     target.mkdir()
     umo = "test:del:nogit"
-    _state.put(umo, {"directory": str(target), "loaded_at": 1.0})
+    workspaces.select(umo, str(target))
     try:
         plugin = _make_plugin()
         result = _run(git_branch_delete.handle(plugin, umo=umo, body={"name": "x"}))
         assert result["data"]["reason"] == ReasonCode.NOT_A_GIT_REPO
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 def test_delete_worktree_invalid(tmp_path, existing_repo):
@@ -53,7 +53,7 @@ def test_delete_worktree_invalid(tmp_path, existing_repo):
     other.mkdir()
     subprocess.run(["git", "init", "-q", str(other)], check=True)
     umo = "test:del:cross"
-    _state.put(umo, {"directory": str(existing_repo), "loaded_at": 1.0})
+    workspaces.select(umo, str(existing_repo))
     try:
         plugin = _make_plugin()
         result = _run(
@@ -66,7 +66,7 @@ def test_delete_worktree_invalid(tmp_path, existing_repo):
         )
         assert result["data"]["reason"] == ReasonCode.WORKTREE_INVALID
     finally:
-        _state.pop(umo)
+        workspaces.reset()
 
 
 # ── body 校验 (3 cases) ──
@@ -371,8 +371,20 @@ def test_delete_branch_checked_out_other_worktree_fails(loaded_umo, existing_rep
         # git 在分支被其他 worktree checked out 时会拒绝(用 -d 不是 -D)
         # 这里能 fallthrough 到 git_error 也是合规的(branch 仍存活)
         assert result["data"]["reason"] in (
+            ReasonCode.BRANCH_IS_CURRENT,
             ReasonCode.GIT_ERROR,
             ReasonCode.BRANCH_NOT_MERGED,
+        )
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(existing_repo),
+                "show-ref",
+                "--verify",
+                "refs/heads/feature/x",
+            ],
+            check=True,
         )
     finally:
         # 清理

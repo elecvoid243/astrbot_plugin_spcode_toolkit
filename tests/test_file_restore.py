@@ -12,14 +12,13 @@ PR-of-restore-edge-cases (2026-07-15): 端点现在恢复三类原本"无法撤�
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import file_restore
 
 # 启用 pytest-asyncio 严格模式
@@ -46,7 +45,7 @@ def _init_git_repo(path: Path) -> None:
 
 
 def _load_project(plugin: Any, umo: str, directory: str) -> None:
-    _proj_state.put(umo, {"directory": directory, "loaded_at": time.time()})
+    workspaces.select(umo, directory)
 
 
 def _make_request(body: dict[str, Any] | None) -> MagicMock:

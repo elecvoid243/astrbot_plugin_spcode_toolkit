@@ -26,17 +26,12 @@ from astrbot.api.star import (  # noqa: F401  (re-export for test compat: tests/
     StarTools,
     register,
 )
-from astrbot.core.agent.message import TextPart
-
-from .tools._branch_inherit import inherit_state
 
 # 业务子系统 import — 详见 docs/superpowers/specs/2026-06-23-main-py-refactor-design.md
 # main.py 在 PR-0~PR-7 拆分后只保留插件入口职责; 业务逻辑全部下沉到 tools/* 子包。
 from .tools._config_filter import ALL_TOOL_NAMES, filter_enabled_tools
 from .tools._external_tools import merge_external_tool_defaults
 from .tools._guidance_text import (
-    ACTIVE_WORKTREE_GUIDANCE_MARKER,
-    ACTIVE_WORKTREE_GUIDANCE_TEMPLATE,
     CODE_CHECK_GUIDANCE,
     CODE_CHECK_GUIDANCE_MARKER,
     CODE_CRAP_GUIDANCE,
@@ -50,8 +45,6 @@ from .tools._guidance_text import (
     TODO_GUIDANCE,
     TODO_GUIDANCE_MARKER,
 )
-from .tools._path_safety import is_path_safe as _is_path_safe
-from .tools.agentsmd import AgentsmdSubsystem
 from .tools.codegraph import (
     CodegraphManager,
     bootstrap_mcp,
@@ -72,25 +65,18 @@ from .tools.function_tools import (  # noqa: F401  (re-export for test compat)
     TodoManageTool,
 )
 from .tools.function_tools.todo_base import _TodoToolBase
-from .tools.llm_inject import already_injected, inject_guidance
+from .tools.llm_inject import inject_guidance
 from .tools.operation_progress import begin as _progress_begin
 from .tools.operation_progress import finish as _progress_finish
-from .tools.project import ProjectManager
-from .tools.project import state as _project_state
-from .tools.project.assistant_comments import (
+from .tools.assistant_comments import (
     GUIDANCE as ASSISTANT_COMMENTS_GUIDANCE,
     GUIDANCE_MARKER as ASSISTANT_COMMENTS_MARKER,
     collect_assistant_comments,
 )
-from .tools.project.inject import inject_project_path
 from .tools.security import check_is_admin
 from .tools.vivado import VivadoSubsystem, check_vivado_available
 from .tools.webapi import register_webapi_routes
 from .tools.webapi.git_diff import _GIT_DIFF_ENCODING
-from .tools.worktree_activation import get as _get_active_worktree_raw
-from .tools.worktree_activation import get_for_directory as _get_active_worktree
-from .tools.worktree_activation import put as _worktree_activation_put
-from .tools.worktree_activation import reset as _reset_worktree_activation
 
 _DEFAULT_CONFIG = {
     "es_path": "",  # Everything es.exe 路径（空值由 AstrBot 内置 external_tools 默认路径填充）
@@ -101,9 +87,6 @@ _DEFAULT_CONFIG = {
     "codegraph_enabled": True,  # 是否启用 codegraph MCP 集成
     "codegraph_install_dir": "",  # 优先使用配置目录,再查 tc_memory standalone 和 external_tools
     "codegraph_project": "",  # codegraph daemon 默认操作的工程根目录
-    "agentsmd_enabled": True,  # 是否启用 AGENTS.md 管理
-    # 2026-10-17: /agentsmd init|update 自动生成长度上限(字符);0 = 不限制
-    "agentsmd_max_chars": 10000,
     "allowed_ids": "",  # 逗号分隔额外允许的用户 ID
     "enabled_tools": [],  # 启用的工具名列表；空 = 全部禁用（安全默认）
     "file_remove_blacklist": [],  # file_remove 用户自定义黑名单：绝对路径前缀列表
@@ -174,10 +157,8 @@ class SPCodeToolkit(star.Star):
         os.environ["CLANG_FORMAT_OPTIONS"] = json.dumps(self._clang_format_opts)
 
         # 子系统管理器句柄 — 详见 tools/*/ 子包
-        self.agentsmd = AgentsmdSubsystem(plugin=self, is_path_safe=_is_path_safe)
         self.codegraph = CodegraphManager(self)
         self._vivado = VivadoSubsystem(plugin=self)
-        self.project = ProjectManager(self)
         # 根据 enabled_tools 配置过滤实际注册的工具
         enabled_names, unknown = filter_enabled_tools(
             ALL_TOOL_NAMES,
@@ -352,125 +333,10 @@ class SPCodeToolkit(star.Star):
         raw = self._config.get("git_path") or "git"
         return raw.strip() or "git"
 
-    # ── /codegraph /project /agentsmd 命令组(薄壳委托,详见 tools/*/) ──
-
     @filter.command_group("codegraph", alias={"cg"})
     def codegraph(self):
         """codegraph 项目管理指令组。"""
         pass
-
-    @filter.command_group("project")
-    def project(self):
-        """``/project`` 指令组(无 args)。
-
-        实际分发由子指令 :meth:`project_load` / :meth:`project_unload` /
-        :meth:`project_status` 各自完成。它们从 ``event.get_message_str()``
-        自己剥前缀、解析剩余 tokens、转发到 ``ProjectManager`` 的 *_impl。
-
-        WHY (2026-07-26): AstrBot 当前版本(``astrbot.core.star.filter.command``)
-        对 ``*args`` / ``*flags`` (VAR_POSITIONAL) 行为不一致 —— 它们进
-        handler_params 但 validate 阶段抛 ``TypeError: _empty() takes no arguments``,
-        导致带 flag 的 ``/project load <dir> no_agentsmd`` 被 framework 抛
-        「参数 flags 类型错误」而不是分发到 handler。参考
-        ``astrbot_plugin_compact`` 的 ``_extract_command_body`` 方案:
-        子指令 handler 仅接受 ``(self, event)``,完全跳过 framework 的
-        参数解析,内部从 ``event.get_message_str()`` 拿原文自己分词。
-        """
-        pass
-
-    @staticmethod
-    def _extract_project_command_tokens(event, sub_command: str) -> list[str]:
-        """从 AstrMessageEvent 中提取 ``/project <sub_command>`` 之后的 tokens。
-
-        不依赖 AstrBot 的 ``GreedyStr``(该类型当前版本在
-        ``CommandFilter.validate_and_convert_params`` 中存在
-        ``pv is GreedyStr`` 身份比较 bug,对实例恒判 False;且
-        ``*args``/``*flags`` 完全不识别)。
-
-        流程:
-        1. ``event.get_message_str()`` 取原始字符串
-        2. 剥掉 wake_prefix(通常为 ``/``)
-        3. 剥掉 ``project <sub_command>`` 前缀(大小写不敏感)
-        4. ``.split()`` → tokens(空字符串过滤)
-
-        Args:
-            event: AstrBot 消息事件。
-            sub_command: 子命令名(load / unload / status)。
-
-        Returns:
-            tokens 列表。无参子命令(unload / status)返回 ``[]``。
-        """
-        raw = (event.get_message_str() or "").strip()
-        # 1. 剥掉首字符 wake_prefix(通常为 "/")—— AstrBot 的 ``filter()``
-        #    内部已经把它和命令前缀剥掉了,但 ``get_message_str()`` 仍保留
-        #    原消息,这里再做一次清理保证幂等。
-        if raw.startswith("/"):
-            raw = raw[1:].lstrip()
-        # 2. 剥掉 "project <sub_command>"
-        cmd_prefix = f"project {sub_command}".lower()
-        if raw.lower().startswith(cmd_prefix):
-            raw = raw[len(cmd_prefix) :].lstrip()
-        return [tok for tok in raw.split(" ") if tok]
-
-    @project.command("load")
-    async def project_load(self, event):
-        """/project load <directory> [no_agentsmd] [no_codegraph]
-
-        加载语义(2026-11-07 重设计):
-        - 只登记工作目录;目录内已有 ``AGENTS.md`` 时注入到 system_prompt;
-        - 不存在时**不**自动生成;
-        - **不**自动执行 codegraph init(由用户通过 ``/codegraph init``
-          或 WebUI 的 Codegraph 管理页手动执行)。
-
-        可选 flags(均放在 directory 之后,顺序无关):
-        - ``no_agentsmd``: 跳过 AGENTS.md 注入(显式 opt-out)
-        - ``no_codegraph``: 兼容旧脚本保留,当前无行为
-
-        实现说明 (2026-07-26):
-        - 仅签名 ``(self, event)``,**不**在 args 列表里声明
-          ``directory: str`` 或 ``*flags``。原因:AstrBot framework 的
-          ``CommandFilter.validate_and_convert_params`` 对
-          VAR_POSITIONAL 行为不友好,会对 ``/project load <dir> no_agentsmd``
-          抛 ``TypeError`` 并把整个 handler 拒绝。
-        - 从 ``event.get_message_str()`` 拿全部 tokens,内部 ``.split()``,
-          第一个非 flag 元素作为 directory,其余 in ``{"no_agentsmd",
-          "no_codegraph", "create", "git_init", "replace"}`` 作为 flag。
-        - 委托给 :meth:`tools.project.ProjectManager.handle_subcommand`,
-          保持 ``load_impl`` 的单入口语义。
-
-        Failure modes:
-        - 无 tokens → yield 错误消息并 return(由 handle_subcommand 处理)。
-        - tokens 全是 flag(如 ``/project load no_agentsmd no_codegraph``)→
-          yield 错误消息并 return(directory 缺失)。
-        """
-        tokens = self._extract_project_command_tokens(event, "load")
-        async for msg in self.project.handle_subcommand(event, "load", *tokens):
-            yield msg
-        return
-
-    @project.command("unload")
-    async def project_unload(self, event):
-        """/project unload(委托给 ``ProjectManager.unload_impl``)。
-
-        同样仅签名 ``(self, event)``(见 :meth:`project_load` 的实现说明)。
-        """
-        async for msg in self.project.unload_impl(event):
-            yield msg
-        return
-
-    @project.command("status")
-    async def project_status(self, event):
-        """/project status(委托给 ``ProjectManager.status_impl``)。
-
-        同样仅签名 ``(self, event)``(见 :meth:`project_load` 的实现说明)。
-        """
-        async for msg in self.project.status_impl(event):
-            yield msg
-        return
-
-    def get_loaded_project(self, umo: str) -> dict | None:
-        """返回指定 umo 的已加载项目信息(供 webapi / dashboard 同步访问)。"""
-        return self.project.get_loaded_project(umo)
 
     @codegraph.command("init")
     async def codegraph_init(self, event, directory: str):
@@ -491,9 +357,6 @@ class SPCodeToolkit(star.Star):
         v2.24.2 (2026-08-15): 包装 operation-progress(operation=
         "codegraph_set"),使 chat 命令触发的 MCP 重启也能被 dashboard 的
         进度轮询感知(SpcodeProjectIndicator 状态气泡"正在重启 codegraph")。
-        - webapi codegraph-set 端点走 set_project_silent(自带 progress),
-          project_load 流水线走 load_impl(自带 project_load progress),
-          两者不受影响;
         - 若同 umo 已有 running 操作(begin 返回 False)则跳过,避免覆盖;
         - finish 的 ok/reason 按 yield 消息判定(与 set_project_silent 的
           ❌ 前缀约定一致)。
@@ -529,7 +392,6 @@ class SPCodeToolkit(star.Star):
         三个条件全满足返回 (True, None); 任一不满足返回 (False, 错误消息)。
         handler 拿到结果后 if not ok: yield msg; return。
 
-        与 /project 模式对齐 (tools/project/manager.py:108-115)。
         抽到独立方法避免 4 个 handler 内联重复。
         用 @staticmethod 因为不需要访问 self 任何状态 (只读 plugin 的 _config 和 context)。
         """
@@ -592,124 +454,10 @@ class SPCodeToolkit(star.Star):
         async for msg in self._vivado.cmd_path(event):
             yield msg
 
-    @filter.command_group("agentsmd")
-    def agentsmd(self):
-        """AGENTS.md 管理指令组(从独立插件合并)。"""
-        pass
-
-    @agentsmd.command("init")
-    async def agentsmd_init(self, event, directory: str):
-        """/agentsmd init <directory>"""
-        if not self._config.get("agentsmd_enabled", True):
-            yield event.plain_result(
-                "AGENTS.md 管理功能已被禁用(agentsmd_enabled=false)。"
-            )
-            return
-        async for msg in self.agentsmd.init(event, directory):
-            yield msg
-
-    @agentsmd.command("load")
-    async def agentsmd_load(self, event, directory: str):
-        """/agentsmd load <directory>"""
-        if not self._config.get("agentsmd_enabled", True):
-            yield event.plain_result(
-                "AGENTS.md 管理功能已被禁用(agentsmd_enabled=false)。"
-            )
-            return
-        async for msg in self.agentsmd.load(event, directory):
-            yield msg
-
-    @agentsmd.command("unload")
-    async def agentsmd_unload(self, event):
-        """/agentsmd unload"""
-        if not self._config.get("agentsmd_enabled", True):
-            yield event.plain_result(
-                "AGENTS.md 管理功能已被禁用(agentsmd_enabled=false)。"
-            )
-            return
-        yield self.agentsmd.unload(event)
-
-    @agentsmd.command("update")
-    async def agentsmd_update(self, event):
-        """/agentsmd update"""
-        if not self._config.get("agentsmd_enabled", True):
-            yield event.plain_result(
-                "AGENTS.md 管理功能已被禁用(agentsmd_enabled=false)。"
-            )
-            return
-        async for msg in self.agentsmd.update(event):
-            yield msg
-
-    @filter.on_llm_request()
-    async def _project_inject_path(self, event: AstrMessageEvent, req: ProviderRequest):
-        """/project load 后,每次 LLM 请求前把项目工作路径注入 system_prompt 末尾。
-
-        委托给 ``tools/project/inject.py:inject_project_path``。
-        与 ``_agentsmd_inject_to_llm_request`` 解耦(v2.22 2026-07-27):
-        路径注入只看 ``tools.project.state``,不看 agentsmd state,
-        也不看 ``skipped_substeps`` — ``/project load no_agentsmd``
-        的空壳 load 同样注入路径。
-
-        WHY 定义在 ``_agentsmd_inject_to_llm_request`` 之前:
-            AstrBot 按注册(定义)顺序执行 OnLLMRequestEvent 钩子。
-            路径钩子先执行 → 路径行追加在前,AGENTS.md 内容追加在后,
-            与 v2.8~v2.21 的注入顺序(路径前缀在 AGENTS.md 内容前)一致。
-
-        Args:
-            event: AstrBot 消息事件对象。
-            req: LLM 请求对象,直接修改 ``req.system_prompt`` 字段。
-
-        Author: elecvoid243, 2026-07-27
-        """
-        umo = event.unified_msg_origin
-        config = getattr(self, "_config", None) or {}
-        await inherit_state(
-            umo,
-            subsystem="project",
-            get_state=_project_state.get,
-            set_state=_project_state.put,
-            enabled=config.get("branch_state_inherit_enabled", True),
-        )
-        inject_project_path(event, req)
-
-    @filter.on_llm_request()
-    async def _agentsmd_inject_to_llm_request(
-        self, event: AstrMessageEvent, req: ProviderRequest
-    ):
-        """/agentsmd load 后,每次 LLM 请求前把 AGENTS.md 注入到 system_prompt 末尾。
-
-        委托给 ``self.agentsmd.on_llm_request``,业务实现在
-        ``tools/agentsmd/_handlers.py:AgentsmdHandlers.on_llm_request``。
-
-        WHY 必须挂在 ``SPCodeToolkit`` 上:
-            ``@filter.on_llm_request()`` 是 AstrBot 装饰器,仅识别 ``Star``
-            子类的方法作为 hook;``AgentsmdSubsystem`` 是普通类,其上的
-            ``on_llm_request`` 方法框架不会调用,必须经由本方法转发。
-            (PR-5 2026-06-23 拆分时漏接,导致所有 system_prompt 注入失效)
-
-        Args:
-            event: AstrBot 消息事件对象。
-            req: LLM 请求对象,直接修改 ``req.system_prompt`` 字段。
-
-        Author: elecvoid243, 2026-06-23
-        """
-        if not self._config.get("agentsmd_enabled", True):
-            return
-        await self.agentsmd.on_llm_request(event, req)
-
     async def terminate(self) -> None:
         """Star 框架在插件卸载/重载时调用。"""
         # Registered callbacks can outlive the plugin instance's active lifecycle.
         self._webapi_active = False
-
-        # 清空 agentsmd 子系统 per-umo state
-        try:
-            self.agentsmd.clear()
-        except Exception as e:  # pragma: no cover — 防御性
-            logger.warning("[agentsmd] clear state on terminate failed: %s", e)
-
-        # 清空 worktree 激活状态(2026-08-20 worktree-activate)
-        _reset_worktree_activation()
 
         # 停 terminal 管理器:终止所有残留终端进程
         from .tools.terminal import runtime as _terminal_runtime
@@ -730,138 +478,27 @@ class SPCodeToolkit(star.Star):
         await shutdown_mcp(self)
 
     @filter.on_llm_request()
-    async def _project_inject_codegraph_guidance(
+    async def _review_guidance(
         self, event: AstrMessageEvent, req: ProviderRequest
-    ):
-        """/project load 后,把 codegraph 优先使用指引注入到 system_prompt 末尾。
+    ) -> None:
+        """Anchor review comments to the directory selected for this run.
 
-        跳过条件(任一满足即不注入):
-        1. ``codegraph_enabled=False`` 全局禁用
-        2. 当前 umo 未加载任何 project
-        3. (2026-07-25) 用户在 ``/project load`` 时显式传 ``no_codegraph`` —
-           codegraph 工具实际未启动,不应让 LLM 拿到「请用 codegraph_*」
-           提示而尝试调用不存在的工具。读取 ``state.skipped_substeps``
-           字段判断。
-
-        PR-7 (2026-06-23): 已加载项目的存储已从 ``self._loaded_projects`` 迁到
-        ``tools.project.state`` 模块级单例。沿用 ``get_loaded_project()``
-        公开接口,避免直接触达内部 state。
+        Args:
+            event: Current platform event with the host's immutable selection.
+            req: Model request receiving the review instructions.
         """
-        if not self._config.get("codegraph_enabled", True):
+        from astrbot.core.workspace import RunWorkspace
+
+        selected = getattr(event, "run_workspace", None)
+        if not isinstance(selected, RunWorkspace):
             return
-        umo = event.unified_msg_origin
-        config = getattr(self, "_config", None) or {}
-        await inherit_state(
-            umo,
-            subsystem="project",
-            get_state=_project_state.get,
-            set_state=_project_state.put,
-            enabled=config.get("branch_state_inherit_enabled", True),
-        )
-        loaded = self.get_loaded_project(umo)
-        if loaded is None:
-            return
-        # 2026-07-25: 用户在 /project load 时显式 no_codegraph → 跳过注入
-        if "codegraph" in loaded.get("skipped_substeps", set()):
-            return
-        if inject_guidance(req, PROJECT_CODEGRAPH_GUIDANCE, PROJECT_GUIDANCE_MARKER):
-            logger.debug(
-                f"[project] 已向会话 {umo} 的 system_prompt 注入 codegraph 指引"
-            )
-
-    @filter.on_llm_request()
-    async def _worktree_activation_inject(
-        self, event: AstrMessageEvent, req: ProviderRequest
-    ):
-        """worktree 激活注入 + 核心动态写根同步。
-
-        动态写根同步(每次请求,不受 feature flags 影响):
-        ``/project load`` 的项目目录与激活 worktree 都可能在
-        ``data/workspaces`` 之外,workspace 模式不得拦截对它们的写入。
-        每次请求按当前状态重算 ``[project_dir, worktree_path]`` 并写入
-        ``fs_access.set_dynamic_roots`` — 目录失效(项目切换/卸载、
-        worktree 删除)即自动剔除,无过期残留。
-
-        worktree 指引注入(受 feature flags 门控,形式与 system_prompt
-        系指引刻意不同):
-        - 普通 ``TextPart`` 经 ``extra_user_content_parts`` 注入并随
-          user 消息持久化到会话历史(2026-09-30 起不再用 mark_as_temp):
-          下一轮历史重建包含该段文本,上一轮 assistant 输出(及工具轮)
-          的服务器侧 prefix cache 不会被丢弃
-        - 每次请求重新注入;切换/取消激活后新块附在新一轮 user 消息
-          尾部,历史中的旧块按时间序自然退居次要(模型以最新一条为准)
-
-        注入跳过条件(任一满足): flags 关闭 / 无有效激活。
-
-        Author: elecvoid243, 2026-08-20
-        """
-        from astrbot.core.tools import fs_access
-
-        umo = event.unified_msg_origin
-        inherit_enabled = (getattr(self, "_config", None) or {}).get(
-            "branch_state_inherit_enabled", True
-        )
-        # 分支会话状态继承:先补齐项目 / worktree 状态,再走常规读取,
-        # 保证注入与 fs 动态写根和源会话一致(否则从注入点全量 miss)。
-        await inherit_state(
-            umo,
-            subsystem="project",
-            get_state=_project_state.get,
-            set_state=_project_state.put,
-            enabled=inherit_enabled,
-        )
-        await inherit_state(
-            umo,
-            subsystem="worktree",
-            get_state=_get_active_worktree_raw,
-            set_state=lambda u, s: _worktree_activation_put(u, **s),
-            enabled=inherit_enabled,
-        )
-        loaded = self.get_loaded_project(umo)
-        project_dir = ""
-        if loaded is not None:
-            candidate = (loaded.get("directory") or "").strip()
-            if candidate and os.path.isdir(candidate):
-                project_dir = candidate
-        activation = (
-            _get_active_worktree(umo, loaded.get("directory")) if loaded else None
-        )
-        worktree_path = ""
-        if activation is not None:
-            candidate = (activation.get("path") or "").strip()
-            if candidate and os.path.isdir(candidate):
-                worktree_path = candidate
-        roots = [r for r in (project_dir, worktree_path) if r]
-        fs_access.set_dynamic_roots(umo, roots or None)
         if callable(getattr(event, "stage_assistant_file_comments", None)):
-            comment_root = worktree_path or project_dir
-            event.set_extra("_spcode_assistant_comment_root", comment_root)
-            if comment_root:
-                inject_guidance(
-                    req, ASSISTANT_COMMENTS_GUIDANCE, ASSISTANT_COMMENTS_MARKER
-                )
-        if not (
-            self._config.get("agentsmd_enabled", True)
-            and self._config.get("codegraph_enabled", True)
-        ):
-            return
-        if not worktree_path:
-            return
-        branch = activation.get("branch") or "detached"
-        # WHY 不标 mark_as_temp: temp 文本不落库,下一轮请求的历史重建
-        # 会在注入点分叉,上一轮 assistant 输出(及工具轮)的服务器侧
-        # prefix cache 全部失效;持久化后历史连续,缓存命中得以延伸。
-        guidance = ACTIVE_WORKTREE_GUIDANCE_TEMPLATE.format(
-            worktree=worktree_path, branch=branch
-        )
-        # 只与最近一次注入比较:worktree 切换后再切回来,历史里的旧块不能让
-        # 新块被吞掉;路径与分支都没变时则不重复追加。
-        if already_injected(req, guidance, ACTIVE_WORKTREE_GUIDANCE_MARKER):
-            return
-        req.extra_user_content_parts.append(TextPart(text=guidance))
-        logger.debug(
-            f"[worktree-activation] 已向会话 {umo} 注入激活 worktree: {worktree_path}"
-        )
+            event.set_extra("_spcode_assistant_comment_root", str(selected.cwd))
+            inject_guidance(req, ASSISTANT_COMMENTS_GUIDANCE, ASSISTANT_COMMENTS_MARKER)
+        if self._config.get(
+            "codegraph_enabled", True
+        ) and _codegraph_state.get_active_project_path() == str(selected.cwd):
+            inject_guidance(req, PROJECT_CODEGRAPH_GUIDANCE, PROJECT_GUIDANCE_MARKER)
 
     @filter.on_llm_response()
     async def _collect_assistant_file_comments(

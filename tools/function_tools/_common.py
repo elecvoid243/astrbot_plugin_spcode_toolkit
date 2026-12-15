@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from astrbot.core.agent.run_context import ContextWrapper
+from astrbot.core.astr_agent_context import AstrAgentContext
+
+from .._path_safety import is_path_safe
 from .._helpers import err_json, run_sync, unwrap
 from .._stats import _record
 
@@ -19,3 +24,29 @@ async def record_and_run(name: str, fn, *args, err_prefix: str = "", **kwargs):
     except Exception as e:
         prefix = f"{err_prefix} 失败: " if err_prefix else "失败: "
         return err_json(f"{prefix}{e}")
+
+
+async def tool_path(context: ContextWrapper[AstrAgentContext], value: str) -> str:
+    """Anchor a local tool argument before crossing the worker boundary.
+
+    Args:
+        context: Current AstrBot agent run.
+        value: User-supplied path.
+
+    Returns:
+        Absolute path, retaining the final symlink for tools that reject links.
+
+    Raises:
+        PermissionError: The working directory or path is unavailable.
+    """
+    from astrbot.core.tools.computer_tools.util import workspace_root_for_context
+
+    target = Path(value)
+    if not target.is_absolute():
+        if not value.strip() or target.anchor:
+            raise PermissionError("Invalid relative path")
+        target = await workspace_root_for_context(context) / target
+    safe, reason = is_path_safe(target)
+    if not safe:
+        raise PermissionError(reason)
+    return str(target)

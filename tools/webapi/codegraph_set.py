@@ -2,7 +2,6 @@
 
 Author: elecvoid243 @ 2026-08-06
 
-仿照 ``project_load.py`` 的静默模式。body: ``umo``(必传)+ ``directory``(必传)。
 MCP 重启最长 180s,前端通过 ``GET /spcode/operation-progress`` 轮询进度。
 """
 

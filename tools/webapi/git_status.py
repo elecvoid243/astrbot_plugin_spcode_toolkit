@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import time as _time
 from collections import OrderedDict
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ._helpers import (
@@ -310,7 +311,8 @@ async def handle(
     # Use NUL-delimited output so paths containing spaces, quotes, tabs,
     # newlines, or non-ASCII bytes stay intact (v2.21 canonical-paths fix).
     status_result = await _run_git_async(
-        git_prefix + ["status", "--porcelain=v1", "-z", "-u"], encoding="utf-8"
+        git_prefix + ["status", "--porcelain=v1", "-z", "-u", "--", "."],
+        encoding="utf-8",
     )
     if not status_result["ok"]:
         stderr = status_result.get("stderr", "") or status_result.get("error", "")
@@ -368,6 +370,24 @@ async def handle(
 
     # ── 4. 解析 porcelain + 汇总 ──
     files = _parse_porcelain_v1_z(status_result["stdout"])
+    # Porcelain always names files from the checkout root, even with a pathspec.
+    if files and not (Path(directory) / ".git").exists():
+        prefix_result = await _run_git_async(
+            git_prefix + ["rev-parse", "--show-prefix"], encoding="utf-8"
+        )
+        if not prefix_result["ok"]:
+            return _make_envelope(
+                success=False,
+                reason=ReasonCode.GIT_ERROR,
+                loaded=False,
+                elapsed_ms=_elapsed(),
+            )
+        prefix = prefix_result["stdout"]
+        files = [
+            {**item, "path": item["path"].removeprefix(prefix)}
+            for item in files
+            if item["path"].startswith(prefix)
+        ]
     # truncation check operates on parsed files, not on splitlines() which
     # would mis-count paths that themselves contain newlines.
     truncated = bool(status_result["stdout"]) and len(files) >= MAX_FILES

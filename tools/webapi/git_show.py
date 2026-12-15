@@ -529,6 +529,7 @@ async def handle(
     # 改为两次调用,按"新路径"键合并 (add, del) 数字。
     ns_args = list(git_prefix) + [
         "show",
+        "--relative",
         f"--pretty=format:{SHOW_FORMAT}",
         "--name-status",
         ref,
@@ -631,6 +632,7 @@ async def handle(
     # ── 6. 第二次 git show: --numstat 取 (add, del) ──
     ns_args2 = list(git_prefix) + [
         "show",
+        "--relative",
         "--pretty=format:",
         "--numstat",
         ref,
@@ -703,6 +705,7 @@ async def handle(
             patch_paths.append(target_ns_entry["old_path"])
         patch_args = list(git_prefix) + [
             "show",
+            "--relative",
             "-M",
             "--no-color",
             "--no-ext-diff",
@@ -761,7 +764,7 @@ async def handle(
             parent_sha = commit_meta["parents"][0]
             base_path = file_view.get("old_path") or file_view["path"]
             base_result = await _run_git_async_bytes(
-                list(git_prefix) + ["show", f"{parent_sha}:{base_path}"]
+                list(git_prefix) + ["show", f"{parent_sha}:./{base_path}"]
             )
             if base_result["ok"]:
                 raw_base = base_result["stdout"]
@@ -798,6 +801,7 @@ async def handle(
     if full_patch:
         fp_args = list(git_prefix) + [
             "show",
+            "--relative",
             "--no-color",
             "--no-ext-diff",
             "--pretty=format:",

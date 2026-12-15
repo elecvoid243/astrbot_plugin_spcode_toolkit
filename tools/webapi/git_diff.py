@@ -24,9 +24,9 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .._helpers import _validate_worktree_param, detect_console_encoding
-from ..project import state as _proj_state
+from .._helpers import detect_console_encoding
 from ._helpers import (
+    _working_directory,
     _JSONResponseCompat,
     _compute_git_etag,
     _run_git_async,
@@ -294,7 +294,7 @@ async def _load_diff_metadata(
 
     git_prefix = [git_bin, "-C", directory, "-c", "color.ui=never"]
     metadata_result = await _run_git_async(
-        git_prefix + ["diff", "--raw", "--numstat", "-z"] + scope_args,
+        git_prefix + ["diff", "--relative", "--raw", "--numstat", "-z"] + scope_args,
         encoding="utf-8",
     )
     if not metadata_result["ok"]:
@@ -381,8 +381,8 @@ async def _run_git_diff_query(
 
     Args:
         plugin: SPCodeToolkit instance.
-        umo: Requested umo (may be None → most-recent fallback).
-        worktree_param: Raw ?worktree= value (None/empty = primary).
+        umo: Chat origin verified by AstrBot.
+        worktree_param: Optional explicit checkout for this sidebar request.
         scope: Resolved diff scope.
         http_cache: False 时跳过 If-None-Match 304 短路(按需的 file
             端点必须真正执行——它携带自己的 payload,不能复用列表的
@@ -403,52 +403,11 @@ async def _run_git_diff_query(
     t0 = _time.time()
     git_bin = plugin._git_binary()
 
-    # 1. Feature flag 校验
-    if not (
-        plugin._config.get("agentsmd_enabled", True)
-        and plugin._config.get("codegraph_enabled", True)
-    ):
+    directory, reason = await _working_directory(umo, worktree_param)
+    if reason:
         return _make_git_diff_empty_envelope(
-            umo=umo, reason="feature_disabled", elapsed_ms=_elapsed(t0)
+            umo=umo, reason=reason, elapsed_ms=_elapsed(t0)
         ), {}
-
-    # 2. umo 解析与回退
-    if umo:
-        info = plugin.get_loaded_project(umo)
-    else:
-        all_items = _proj_state.items()
-        if not all_items:
-            info = None
-        else:
-            _, info = max(
-                all_items.items(),
-                key=lambda kv: kv[1].get("loaded_at", 0),
-            )
-
-    if info is None:
-        return _make_git_diff_empty_envelope(
-            umo=umo, reason="no_project_loaded", elapsed_ms=_elapsed(t0)
-        ), {}
-
-    directory = info.get("directory", "")
-
-    # 2.5 ?worktree= 参数校验(6-step defense;spec §2.3)
-    if worktree_param is not None and worktree_param.strip():
-        validated_wt, wt_err = _validate_worktree_param(
-            git_bin, directory, worktree_param
-        )
-        if wt_err is not None:
-            logger.warning(
-                f"[git-diff] rejected ?worktree={worktree_param!r} "
-                f"(loaded={directory!r})"
-            )
-            return _make_git_diff_empty_envelope(
-                umo=umo,
-                reason=wt_err,
-                directory=directory,
-                elapsed_ms=_elapsed(t0),
-            ), {}
-        directory = validated_wt  # use the validated worktree path
 
     # 3. 目录存在性
     if not Path(directory).is_dir():
@@ -464,8 +423,11 @@ async def _run_git_diff_query(
     etag = await _compute_diff_etag(git_bin, directory)
     cache_headers = _common_cache_headers(etag)
     if http_cache and _get_if_none_match() == etag:
-        return None, {"not_modified": True, "etag": etag,
-                      "cache_headers": cache_headers}
+        return None, {
+            "not_modified": True,
+            "etag": etag,
+            "cache_headers": cache_headers,
+        }
 
     # 4. Git repository probe — git outputs UTF-8 on every platform,
     # so we always decode with utf-8 regardless of the Windows console
@@ -559,8 +521,7 @@ async def handle(
         }
 
     The endpoint is only "valid" (loaded=True) when:
-      - agentsmd_enabled AND codegraph_enabled are both true
-      - A project is loaded for the requested (or most-recent) umo
+      - The host has verified the requested chat and selected a directory
       - The loaded directory still exists and is a git repository
     Otherwise returns ``loaded=False`` with a structured ``reason`` code.
     """
@@ -749,6 +710,7 @@ async def handle_file(
             "-c",
             "color.ui=never",
             "diff",
+            "--relative",
         ]
         + _SCOPE_GIT_ARGS[scope]
         + ["--", file_path],
@@ -836,7 +798,7 @@ async def handle_full(
     t0 = ctx["t0"]
     git_prefix = [ctx["git_bin"], "-C", ctx["directory"], "-c", "color.ui=never"]
     raw_result = await _run_git_async(
-        git_prefix + ["diff"] + _SCOPE_GIT_ARGS[scope], encoding="utf-8"
+        git_prefix + ["diff", "--relative"] + _SCOPE_GIT_ARGS[scope], encoding="utf-8"
     )
     if not raw_result["ok"]:
         return _make_git_diff_empty_envelope(

@@ -58,8 +58,9 @@ async def test_host_errors(monkeypatch, tmp_path, query, status, reason):
 
     (tmp_path / "archive.zip").write_bytes(b"zip")
     (tmp_path / "doc.pdf").write_bytes(b"pdf")
-    with (tmp_path / "big.pdf").open("wb") as stream:
-        stream.truncate(file_binary.FILE_BINARY_MAX_BYTES + 1)
+    if query["path"] == "big.pdf":
+        with (tmp_path / "big.pdf").open("wb") as stream:
+            stream.truncate(file_binary.FILE_BINARY_MAX_BYTES + 1)
     if query["path"] != "relative.pdf":
         query = {**query, "path": str(tmp_path / query["path"])}
     monkeypatch.setattr(

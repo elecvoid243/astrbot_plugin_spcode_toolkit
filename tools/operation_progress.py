@@ -1,9 +1,7 @@
 # tools/operation_progress.py
 """Per-umo 静默操作进度存储(内存级,2026-08-06 引入)。
 
-供 webapi 静默端点(project-load / project-unload / codegraph-set)在执行
-流水线时写入实时进度,``GET /spcode/operation-progress`` 读取并供 dashboard
-轮询渲染 chip loading 态。
+Progress is scoped to the requesting chat for CodeGraph setup.
 
 设计要点:
 - 模块级 dict 按 umo 键控,每个 umo 只保留**最近一次**操作的记录。
@@ -12,9 +10,6 @@
   覆盖 silent 方法已写入的终态。
 - finished 记录保留 ``_FINISHED_TTL_SECONDS``(300s)供前端最后一次轮询
   拿终态;``begin`` / ``query`` 时惰性清理,不引入后台线程。
-- ``current_step`` 取最后一条以 ⏳/🔄 开头的消息的首行——与
-  ``project_load_step`` 的步骤文案约定耦合,若流水线改前缀需同步修改
-  ``_STEP_PREFIXES``。
 """
 
 from __future__ import annotations

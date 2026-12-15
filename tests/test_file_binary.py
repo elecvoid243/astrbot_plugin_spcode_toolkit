@@ -6,12 +6,11 @@ from __future__ import annotations
 
 import json
 import subprocess
-import time as _time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tools.project import state as _proj_state
+from tests import workspaces
 from tools.webapi import file_binary
 from tools.webapi._helpers import (
     FILE_BINARY_MAX_BYTES,
@@ -56,8 +55,6 @@ def worktree(tmp_path: Path) -> Path:
     (tmp_path / "note.md").write_text("# hello", encoding="utf-8")
     # Unsupported extension
     (tmp_path / "archive.zip").write_bytes(b"PK\x03\x04")
-    # Oversized file
-    (tmp_path / "big.pdf").write_bytes(b"x" * (FILE_BINARY_MAX_BYTES + 1))
     # A symlink to the .pdf (skip on Windows without symlink privilege)
     try:
         (tmp_path / "link.pdf").symlink_to(tmp_path / "doc.pdf")
@@ -74,7 +71,7 @@ def _make_plugin(worktree_path: Path) -> tuple[Any, str]:
 
     plugin = _make_plugin()
     umo = "test:file-binary:1"
-    _proj_state.put(umo, {"directory": str(worktree_path), "loaded_at": _time.time()})
+    workspaces.select(umo, str(worktree_path))
     return plugin, umo
 
 
@@ -126,6 +123,8 @@ async def test_workspace_oversized_returns_413(
     worktree: Path,
 ) -> None:
     plugin, umo = _make_plugin(worktree)
+    with (worktree / "big.pdf").open("wb") as stream:
+        stream.truncate(FILE_BINARY_MAX_BYTES + 1)
     resp = await _call(monkeypatch, plugin, path="big.pdf", umo=umo)
     assert resp.status_code == 413
     assert _err_data(resp)["reason"] == ReasonCode.FILE_TOO_LARGE
@@ -296,14 +295,12 @@ async def test_chinese_filename_content_disposition(
 # ─── Preflight failure paths ───────────────────────────────────────────
 
 
-async def test_missing_umo_falls_back_to_latest_project(
+async def test_file_binary_uses_authenticated_request_directory(
     monkeypatch: pytest.MonkeyPatch,
     worktree: Path,
 ) -> None:
     plugin, _umo = _make_plugin(worktree)
     resp = await _call(monkeypatch, plugin, path="doc.pdf")
-    # When umo is missing, preflight falls back to the most-recently
-    # loaded project — so doc.pdf resolves and we get 200 with bytes.
     assert resp.status_code == 200
     assert b"%PDF-1.4" in resp.body
 
@@ -313,7 +310,7 @@ async def test_no_projects_loaded_returns_no_project_loaded(
     worktree: Path,
 ) -> None:
     plugin, _umo = _make_plugin(worktree)
-    _proj_state.pop("test:file-binary:1")  # ensure state is empty
+    workspaces.reset()
     try:
         resp = await _call(monkeypatch, plugin, path="doc.pdf", umo="nobody")
         # Preflight uses webapi envelope convention: HTTP 200 with reason
@@ -321,10 +318,7 @@ async def test_no_projects_loaded_returns_no_project_loaded(
         assert resp.status_code == 200
         assert _err_data(resp)["reason"] == ReasonCode.NO_PROJECT_LOADED
     finally:
-        _proj_state.put(
-            "test:file-binary:1",
-            {"directory": str(worktree), "loaded_at": _time.time()},
-        )
+        workspaces.select("test:file-binary:1", str(worktree))
 
 
 async def test_unsafe_path_returns_path_unsafe(

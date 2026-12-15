@@ -18,7 +18,9 @@ async def test_host_read_requires_absolute_and_reads_current_bytes(
     path = tmp_path / "中文 notes#%.py"
     path.write_bytes(b"first\r\nsecond\r\n")
     query = {"path": str(path), "scope": "host"}
-    monkeypatch.setattr(web, "request", SimpleNamespace(query=query))
+    monkeypatch.setattr(
+        web, "request", SimpleNamespace(query=query, chat_origin="verified")
+    )
     response = await file_browser.handle(SimpleNamespace())
     assert response["data"]["path"] == str(path.resolve())
     assert response["data"]["content"] == "first\nsecond\n"
