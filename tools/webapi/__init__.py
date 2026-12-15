@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import traceback
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -603,6 +604,11 @@ def _wrap(
             try:
                 await authorize_chat_consumer(route, web.request)
             except (OSError, RuntimeError, ValueError) as exc:
+                logger.error(
+                    "Chat authorization failed (%s)\n%s",
+                    type(exc).__name__,
+                    "".join(traceback.format_tb(exc.__traceback__)),
+                )
                 return web.error_response(str(exc), status_code=403)
 
         has_body = web.request.method in ("POST", "PATCH", "DELETE")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import traceback
 from pathlib import Path
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.astr_agent_context import AstrAgentContext
@@ -9,6 +11,26 @@ from astrbot.core.astr_agent_context import AstrAgentContext
 from .._path_safety import is_path_safe
 from .._helpers import err_json, run_sync, unwrap
 from .._stats import _record
+
+
+logger = logging.getLogger(__name__)
+
+
+def tool_path_error(exc: OSError | ValueError) -> str:
+    """Report failed path resolution without logging user-supplied paths.
+
+    Args:
+        exc: Exception raised while resolving a tool argument.
+
+    Returns:
+        The original tool error encoded as JSON.
+    """
+    logger.error(
+        "Tool path resolution failed (%s)\n%s",
+        type(exc).__name__,
+        "".join(traceback.format_tb(exc.__traceback__)),
+    )
+    return err_json(str(exc))
 
 
 async def record_and_run(name: str, fn, *args, err_prefix: str = "", **kwargs):

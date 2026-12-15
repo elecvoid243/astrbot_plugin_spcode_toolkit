@@ -9,8 +9,7 @@ from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_context import AstrAgentContext
 
-from .._helpers import err_json
-from ._common import record_and_run, tool_path
+from ._common import record_and_run, tool_path, tool_path_error
 
 
 @dataclass
@@ -52,7 +51,7 @@ class FileDiffTool(FunctionTool):
             file_a = await tool_path(context, file_a)
             file_b = await tool_path(context, file_b)
         except (OSError, ValueError) as exc:
-            return err_json(str(exc))
+            return tool_path_error(exc)
 
         return await record_and_run(
             self.name, file_compare.compare, file_a, file_b, err_prefix="file_compare"

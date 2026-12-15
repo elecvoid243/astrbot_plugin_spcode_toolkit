@@ -33,7 +33,7 @@ from astrbot.core.astr_agent_context import AstrAgentContext
 
 from .._helpers import err_json, run_sync
 from .._path_safety import is_path_safe
-from ._common import record_and_run, tool_path
+from ._common import record_and_run, tool_path, tool_path_error
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,7 @@ class CodeFormatTool(FunctionTool):
         try:
             filepath = await tool_path(context, filepath)
         except (OSError, ValueError) as exc:
-            return err_json(str(exc))
+            return tool_path_error(exc)
 
         from .. import code_format
 

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import subprocess
 import sys
 import time
+import traceback
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +21,8 @@ from typing import Any
 
 from astrbot.api.web import JSONResponse  # _JSONResponseCompat 父类
 from astrbot.api.web import request as _request
+
+logger = logging.getLogger(__name__)
 
 # ── preflight git-repo 探测缓存 ──
 # WHY: 一次会话切换会并发打 6 个 git-* 端点, 每个都先跑一次
@@ -538,7 +542,10 @@ async def _working_directory(
         return "", ReasonCode.NO_PROJECT_LOADED
     try:
         root = await _request.require_chat_workspace(worktree=worktree)
-    except PermissionError:
+    except PermissionError as exc:
+        logger.error(
+            "Worktree access denied\n%s", "".join(traceback.format_tb(exc.__traceback__))
+        )
         return "", ReasonCode.WORKTREE_INVALID
     return str(root), None
 

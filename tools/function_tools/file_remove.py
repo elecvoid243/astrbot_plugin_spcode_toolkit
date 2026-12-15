@@ -11,7 +11,7 @@ from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.agent.tool import ToolExecResult
 from astrbot.core.astr_agent_context import AstrAgentContext
 
-from ._common import tool_path
+from ._common import tool_path, tool_path_error
 from .._helpers import err_json, run_sync, unwrap
 from .._stats import _record
 
@@ -81,7 +81,7 @@ class FileRemoveTool(FunctionTool):
         try:
             path = await tool_path(context, path)
         except (OSError, ValueError) as exc:
-            return err_json(str(exc))
+            return tool_path_error(exc)
 
         _record(self.name)
         try:
