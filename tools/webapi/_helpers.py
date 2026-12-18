@@ -15,7 +15,6 @@ import sys
 import time
 import traceback
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -33,31 +32,6 @@ logger = logging.getLogger(__name__)
 _PREFLIGHT_REPO_TTL: float = 5.0
 _PREFLIGHT_REPO_CACHE_MAX = 128
 _PREFLIGHT_REPO_CACHE: dict[str, float] = {}
-
-
-@dataclass
-class ConflictHunk:
-    """Parsed conflict hunk from a file with <<<<<<< markers.
-
-    Fields:
-        index: 0-based hunk ordinal within the file.
-        start_line: 1-based line number of the <<<<<<< line.
-        end_line: 1-based line number of the >>>>>>> line.
-        ours: Content between <<<<<<< and ======= (or |||||||).
-        theirs: Content between ======= and >>>>>>>.
-        base: Content between ||||||| and ======= (diff3 format); None for standard.
-        ours_label: Label after <<<<<<< (e.g. "HEAD").
-        theirs_label: Label after >>>>>>> (e.g. "feature/login").
-    """
-
-    index: int
-    start_line: int
-    end_line: int
-    ours: str
-    theirs: str
-    base: str | None
-    ours_label: str
-    theirs_label: str
 
 
 # pythonw.exe 启动下抑制子进程弹 cmd 黑窗的统一直路常量。
@@ -100,7 +74,7 @@ FILE_BINARY_MAX_BYTES: int = 50 * 1024 * 1024  # 50 MB
 # 会被折叠成笼统的 ``git_error``,用户误以为"仓库坏了"。45s 仍在可交互
 # 范围内,同时给"慢但合法"的操作留出余量。
 # 需要更长的端点各自显式覆盖:远端类走 _git_remote.REMOTE_TIMEOUT_SECONDS
-# (60s),stash push 走 git_stash.STASH_PUSH_TIMEOUT_SECONDS(30s)。
+# (60s)。
 GIT_DEFAULT_TIMEOUT_SECONDS: float = 45.0
 
 
@@ -585,99 +559,6 @@ async def _git_endpoint_preflight(
     }
 
 
-def _build_git_env() -> dict[str, str] | None:
-    """Pass through explicit Git author/committer environment variables.
-
-    Returns:
-        The explicit GIT_AUTHOR_*/GIT_COMMITTER_* subset, or None.
-    """
-    env_subset: dict[str, str] = {}
-    for key in (
-        "GIT_AUTHOR_NAME",
-        "GIT_AUTHOR_EMAIL",
-        "GIT_AUTHOR_DATE",
-        "GIT_COMMITTER_NAME",
-        "GIT_COMMITTER_EMAIL",
-        "GIT_COMMITTER_DATE",
-    ):
-        if key in os.environ:
-            env_subset[key] = os.environ[key]
-    return env_subset or None
-
-
-def _classify_commit_error(stderr: str, returncode: int = -1) -> str:
-    """Map git commit stderr text to the existing reason codes."""
-    s = stderr.lower()
-    if any(
-        kw in s
-        for kw in (
-            "pre-commit hook",
-            "commit-msg hook",
-            "hook declined",
-            "hook script",
-            "hook failed",
-            "rejected by hook",
-        )
-    ):
-        return ReasonCode.HOOK_REJECTED
-    if any(
-        kw in s
-        for kw in (
-            "please tell me who you are",
-            "author identity unknown",
-            "please set your name and email",
-            "'git config user.email'",
-            "empty ident name",
-            "empty ident",
-        )
-    ):
-        return ReasonCode.IDENTITY_NOT_SET
-    if any(
-        kw in s
-        for kw in (
-            "nothing to commit",
-            "no changes added to commit",
-            "your branch is up to date",
-        )
-    ):
-        return ReasonCode.NOTHING_TO_COMMIT
-    return ReasonCode.GIT_ERROR
-
-
-def _classify_revert_stderr(stderr: str) -> str:
-    """将 ``git revert`` 失败 stderr 映射到 ReasonCode。"""
-    classified = _classify_commit_error(stderr, returncode=-1)
-    if classified != ReasonCode.GIT_ERROR:
-        return classified
-    s = stderr.lower()
-    if "merge conflict" in s or "conflict" in s:
-        return ReasonCode.REVERT_CONFLICT
-    if "nothing to revert" in s or "no changes" in s:
-        return ReasonCode.NOTHING_TO_REVERT
-    if "your local changes" in s or "would be overwritten" in s:
-        return ReasonCode.WORKTREE_DIRTY
-    return ReasonCode.GIT_ERROR
-
-
-def _classify_reset_stderr(stderr: str) -> str:
-    """将 ``git reset`` 失败 stderr 映射到 ReasonCode。
-
-    防御性兜底:主要失败路径(merge/revert/cherry-pick/rebase 进行中)已在
-    handler 里经 ``_detect_conflict_operation`` 前置拦截。注意 ``reset --hard``
-    不会因 untracked 文件拒绝——git 会直接删除挡路的 untracked 文件
-    (git-reset(1) --hard 语义),所以这里没有 untracked 相关分支。
-    """
-    s = stderr.lower()
-    if (
-        "middle of a merge" in s
-        or "middle of a cherry-pick" in s
-        or "middle of a revert" in s
-        or "you need to resolve your current index first" in s
-    ):
-        return ReasonCode.OPERATION_IN_PROGRESS
-    return ReasonCode.GIT_ERROR
-
-
 def _validate_repo_relative_file(
     file_path: str,
     repo_root: Path,
@@ -915,8 +796,7 @@ async def _compute_ref_etag(
 # v2.17.0 三个 mutating branch handler (switch / create / delete) 在成功路径
 # 需要返回 refreshed branches list + current + detached(spec §3.2 前端原子
 # 替换 state 所依赖)。git_branches.py (GET) 原本独占 _parse_for_each_ref;
-# v2.17.0 L8 修复把它和新的 _read_post_mutation_branch_state 一起搬到本
-# _helpers.py,供 3 个 mutating handler 共享。
+# 该解析器已抽到本文件供分支读取与远端同步端点共享。
 #
 # Why spec §3.5 L8 line 492 "成功后回读 current branch" 步骤在 v2.17.0
 # release 漏实现,导致 dashboard 切换分支后误显示 "detached HEAD"
@@ -1015,83 +895,6 @@ def _parse_tag_refs(raw: str) -> list[dict]:
     return tags
 
 
-async def _read_post_mutation_branch_state(
-    git_bin: str,
-    directory: str,
-) -> dict[str, Any]:
-    """读取 mutation 后的分支状态,供 mutating handler 附加到成功响应。
-
-    spec §3.5 L8 "成功后回读 current branch" + spec §3.2 前端原子替换
-    state 需要 mutation handler 响应含 ``branches`` / ``total`` / ``current``
-    / ``detached`` 字段。本 helper 走 ``git for-each-ref`` 路径,与
-    GET ``/spcode/git-branches`` 共用解析器,保证响应 shape 一致。
-
-    Args:
-        git_bin: git 可执行文件路径(``plugin._git_binary()``)。
-        directory: 仓库根绝对路径。
-
-    Returns:
-        dict 含 keys:
-          - ``branches`` (list[dict]): 完整分支列表(``_parse_for_each_ref`` 输出)
-          - ``total`` (int): ``len(branches)``
-          - ``current`` (str | None): 当前 HEAD 指向的分支名;detached 时为 None
-          - ``detached`` (bool): HEAD 未指向任何 branch ref(可能在 commit 上)
-
-    Note:
-        故意不抛异常 — mutation 业务逻辑已成功(branch switch / create / delete
-        完成),即便辅助读失败也必须返回可空 dict,前端能拿到 200 + 业务字段,
-        后续 polling 修复后续状态。返回全空 + ``detached=False`` 是最安全的
-        降级 — 前端下次 GET /spcode/git-branches 会自动同步。
-    """
-    branches: list[dict[str, Any]] = []
-    current_name: str | None = None
-    try:
-        result = await _run_git_async(
-            [
-                git_bin,
-                "-C",
-                directory,
-                "for-each-ref",
-                f"--format={_FOR_EACH_REF_FORMAT}",
-                "refs/heads/",
-                "refs/remotes/",
-            ],
-            timeout=5.0,
-            encoding="utf-8",
-        )
-        if result.get("ok"):
-            branches = _parse_for_each_ref(result.get("stdout", ""))
-            for b in branches:
-                if b["current"]:
-                    current_name = b["name"]
-                    break
-    except Exception:
-        branches = []
-
-    detached = False
-    if current_name is None:
-        # for-each-ref 没找到 %(HEAD) 标记的 branch ref → 可能 detached HEAD
-        try:
-            head_result = await _run_git_async(
-                [git_bin, "-C", directory, "rev-parse", "--abbrev-ref", "HEAD"],
-                timeout=5.0,
-                encoding="utf-8",
-            )
-            if head_result.get("ok"):
-                head_ref = head_result.get("stdout", "").strip()
-                if head_ref == "HEAD":
-                    detached = True
-        except Exception:
-            pass
-
-    return {
-        "branches": branches,
-        "total": len(branches),
-        "current": current_name,
-        "detached": detached,
-    }
-
-
 # ── v2.22.0 conflict helpers ──────────────────────────────────────────
 
 
@@ -1155,184 +958,3 @@ async def _list_conflicted_files(git_bin: str, directory: str) -> list[dict]:
             path = line[3:]
             conflicted.append({"path": path, "status": xy})
     return conflicted
-
-
-_SENTINEL_BY_OPERATION = {
-    "merge": "MERGE_HEAD",
-    "cherry_pick": "CHERRY_PICK_HEAD",
-    "revert": "REVERT_HEAD",
-    "rebase": "REBASE_HEAD",
-}
-
-
-async def _read_operation_ref(
-    git_bin: str, directory: str, operation: str
-) -> tuple[str, str]:
-    """Read the sentinel file SHA and commit subject for the given operation.
-
-    Returns:
-        (sha, subject) — both empty strings if sentinel missing or unreadable.
-    """
-    sentinel_name = _SENTINEL_BY_OPERATION.get(operation)
-    if not sentinel_name:
-        return "", ""
-
-    result = await _run_git_async(
-        [git_bin, "-C", directory, "rev-parse", "--git-dir"],
-        encoding="utf-8",
-        timeout=5.0,
-    )
-    if not result.get("ok"):
-        return "", ""
-    git_dir = Path(result["stdout"].strip())
-    if not git_dir.is_absolute():
-        git_dir = Path(directory) / git_dir
-
-    sentinel = git_dir / sentinel_name
-    if not sentinel.exists():
-        return "", ""
-    sha = sentinel.read_text(encoding="utf-8").strip()
-
-    subject_result = await _run_git_async(
-        [git_bin, "-C", directory, "log", "-1", "--pretty=%s", sha],
-        encoding="utf-8",
-        timeout=5.0,
-    )
-    subject = (
-        subject_result.get("stdout", "").strip() if subject_result.get("ok") else ""
-    )
-    return sha, subject
-
-
-def _parse_conflict_hunks(content: str) -> list[ConflictHunk]:
-    """Parse conflict markers from file content into structured hunks.
-
-    Supports both standard (merge) and diff3 conflict styles.
-    Returns empty list for binary content, empty content, or no markers.
-    """
-    if not content or "\x00" in content:
-        return []
-
-    lines = content.split("\n")
-    hunks: list[ConflictHunk] = []
-    i = 0
-    n = len(lines)
-
-    while i < n:
-        line = lines[i]
-        if line.startswith("<<<<<<< "):
-            ours_label = line[8:].strip()
-            start_line = i + 1  # 1-based
-            ours_parts: list[str] = []
-            base_parts: list[str] = []
-            theirs_parts: list[str] = []
-            base: str | None = None
-            theirs_label = ""
-            state = "ours"
-            j = i + 1
-            while j < n:
-                current = lines[j]
-                if current.startswith("||||||| ") and state == "ours":
-                    state = "base"
-                    j += 1
-                    continue
-                if current.startswith("=======") and state in ("ours", "base"):
-                    if state == "base":
-                        base = "".join(base_parts)
-                    state = "theirs"
-                    j += 1
-                    continue
-                if current.startswith(">>>>>>> "):
-                    theirs_label = current[8:].strip()
-                    end_line = j + 1  # 1-based
-                    hunks.append(
-                        ConflictHunk(
-                            index=len(hunks),
-                            start_line=start_line,
-                            end_line=end_line,
-                            ours="".join(ours_parts),
-                            theirs="".join(theirs_parts),
-                            base=base,
-                            ours_label=ours_label,
-                            theirs_label=theirs_label,
-                        )
-                    )
-                    i = j + 1
-                    break
-                if state == "ours":
-                    ours_parts.append(current + "\n")
-                elif state == "base":
-                    base_parts.append(current + "\n")
-                elif state == "theirs":
-                    theirs_parts.append(current + "\n")
-                j += 1
-            else:
-                # Malformed: no closing >>>>>>> found; skip
-                i += 1
-        else:
-            i += 1
-
-    return hunks
-
-
-_THREE_WAY_MAX_BYTES = 1 * 1024 * 1024  # 1 MB per stage
-
-
-async def _read_three_way(git_bin: str, directory: str, file: str) -> dict:
-    """Read base/ours/theirs versions of a conflicted file via git show :N:<file>.
-
-    Returns:
-        {"base": str|None, "ours": str|None, "theirs": str|None, "truncated": bool}
-    """
-    result: dict = {"base": None, "ours": None, "theirs": None, "truncated": False}
-    for stage, key in (("1", "base"), ("2", "ours"), ("3", "theirs")):
-        r = await _run_git_async(
-            [git_bin, "-C", directory, "show", f":{stage}:{file}"],
-            encoding="utf-8",
-            timeout=5.0,
-        )
-        if r.get("ok"):
-            content = r.get("stdout", "")
-            if len(content.encode("utf-8", errors="replace")) > _THREE_WAY_MAX_BYTES:
-                result["truncated"] = True
-            else:
-                result[key] = content
-        # stage missing (e.g. AA conflict has no base) → leave as None
-    return result
-
-
-def _classify_merge_stderr(stderr: str, stdout: str = "") -> str:
-    """Classify git merge failure output into a ReasonCode."""
-    combined = (stderr + " " + stdout).lower()
-    if "already up to date" in combined or "already up-to-date" in combined:
-        return ReasonCode.MERGE_ALREADY_UP_TO_DATE
-    if "conflict" in combined:
-        return ReasonCode.MERGE_CONFLICT
-    if "unrelated histories" in combined:
-        return ReasonCode.UNRELATED_HISTORIES
-    if "not something we can merge" in combined or "unknown revision" in combined:
-        return ReasonCode.REF_NOT_FOUND
-    if "your local changes" in combined or "would be overwritten" in combined:
-        return ReasonCode.WORKTREE_DIRTY
-    # Delegate to commit classifier for hook/identity errors
-    classified = _classify_commit_error(stderr, returncode=-1)
-    if classified != ReasonCode.GIT_ERROR:
-        return classified
-    return ReasonCode.GIT_ERROR
-
-
-def _classify_cherry_pick_stderr(stderr: str) -> str:
-    """Classify git cherry-pick failure output into a ReasonCode."""
-    s = stderr.lower()
-    if "conflict" in s:
-        return ReasonCode.CHERRY_PICK_CONFLICT
-    if "empty commit" in s or "now empty" in s:
-        return ReasonCode.CHERRY_PICK_EMPTY
-    if "bad object" in s or "unknown revision" in s:
-        return ReasonCode.COMMIT_NOT_FOUND
-    if "your local changes" in s or "would be overwritten" in s:
-        return ReasonCode.WORKTREE_DIRTY
-    classified = _classify_commit_error(stderr, returncode=-1)
-    if classified != ReasonCode.GIT_ERROR:
-        return classified
-    return ReasonCode.GIT_ERROR

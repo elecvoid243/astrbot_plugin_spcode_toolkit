@@ -17,21 +17,10 @@ from . import (
     codegraph_init,  # 2026-09-08 静默初始化/更新 codegraph 索引 (POST /spcode/codegraph-init)
     codegraph_set,  # 2026-08-06 静默切换 codegraph 项目 (POST /spcode/codegraph-set)
     codegraph_status,  # v2.14.x (2026-06-28)
-    git_cherry_pick,  # v2.22.0 (2026-07-28)
-    git_conflict_abort,  # v2.22.0 (2026-07-28)
-    git_conflict_continue,  # v2.22.0 (2026-07-28)
-    git_conflict_resolve,  # v2.22.0 (2026-07-28)
-    git_conflict_status,  # v2.22.0 (2026-07-28)
-    git_merge,  # v2.22.0 (2026-07-28)
     git_pull,  # 2026-08-12 — POST git-pull
     git_push,  # 2026-08-12 — POST git-push
     git_remote_remove,  # 2026-08-16 — POST git-remote-remove
     git_remote_set_url,  # 2026-08-12 — POST git-remote-set-url
-    git_reset,  # v2.27.0 (2026-09-09) — POST git-reset (SourceTree 式重置)
-    git_revert,  # v2.17.0 (2026-07-16) - PR-G POST endpoint
-    git_squash,  # 2026-08-03 - POST git-squash (HEAD 锚定连续压缩)
-    git_stash,  # 2026-08-21 — GET/POST git-stash (stash 列表 + stash push -u)
-    git_tag_create,  # 2026-09-12 — POST git-tag-create(提交对话框打 tag)
     operation_progress,  # 2026-08-06 静默操作实时进度 (GET /spcode/operation-progress)
     vivado_status,  # PR-4 2026-07-23
 )
@@ -59,30 +48,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "查询静默操作实时进度(供 dashboard 轮询)",
     ),
     (
-        "/spcode/git-revert",  # v2.17.0 (2026-07-16) — PR-G
-        ["POST"],
-        git_revert.handle,
-        "git revert <ref> --no-edit (自动生成回滚 commit)",
-    ),
-    (
-        "/spcode/git-reset",  # v2.27.0 (2026-09-09)
-        ["POST"],
-        git_reset.handle,
-        "git reset --soft/--mixed/--hard <ref>(重置当前分支到指定 commit)",
-    ),
-    (
-        "/spcode/git-squash",  # 2026-08-03
-        ["POST"],
-        git_squash.handle,
-        "git reset --soft <oldest>^ + commit (压缩 HEAD 起连续 N 条提交)",
-    ),
-    (
-        "/spcode/git-tag-create",  # 2026-09-12
-        ["POST"],
-        git_tag_create.handle,
-        "创建轻量 tag（提交对话框顺带打 tag,rev 默认 HEAD）",
-    ),
-    (
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
         ["GET"],
         codegraph_status.handle,
@@ -93,42 +58,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         ["GET"],
         vivado_status.handle,
         "获取 vivado MCP 运行状态快照(供 dashboard 显示)",
-    ),
-    (
-        "/spcode/git-merge",  # v2.22.0 (2026-07-28)
-        ["POST"],
-        git_merge.handle,
-        "git merge <source>（合并分支/tag/SHA 到当前 HEAD）",
-    ),
-    (
-        "/spcode/git-cherry-pick",  # v2.22.0 (2026-07-28)
-        ["POST"],
-        git_cherry_pick.handle,
-        "git cherry-pick <ref>（拣选单 commit 到当前 HEAD）",
-    ),
-    (
-        "/spcode/git-conflict-status",  # v2.22.0 (2026-07-28)
-        ["GET"],
-        git_conflict_status.handle,
-        "查询当前冲突状态（操作类型 + 冲突文件 + hunk 详情 + 三路原文）",
-    ),
-    (
-        "/spcode/git-conflict-resolve",  # v2.22.0 (2026-07-28)
-        ["POST"],
-        git_conflict_resolve.handle,
-        "解决冲突文件（按 hunk 选择 / 整文件 ours/theirs / custom content）",
-    ),
-    (
-        "/spcode/git-conflict-continue",  # v2.22.0 (2026-07-28)
-        ["POST"],
-        git_conflict_continue.handle,
-        "冲突全部解决后继续完成 merge/cherry-pick/revert",
-    ),
-    (
-        "/spcode/git-conflict-abort",  # v2.22.0 (2026-07-28)
-        ["POST"],
-        git_conflict_abort.handle,
-        "中止当前 merge/cherry-pick/revert 操作",
     ),
     (
         "/spcode/git-pull",  # 2026-08-12
@@ -155,30 +84,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "删除已配置 git remote",
     ),
     (
-        "/spcode/git-stash",  # 2026-08-21
-        ["GET"],
-        git_stash.handle_list,
-        "列出 git stash 及每个 stash 的文件明细(numstat,含 -u 贮藏的 untracked)",
-    ),
-    (
-        "/spcode/git-stash",  # 2026-08-21
-        ["POST"],
-        git_stash.handle_push,
-        "git stash push -u(含未跟踪文件,可选 message)",
-    ),
-    (
-        "/spcode/git-stash-pop",  # 2026-08-21
-        ["POST"],
-        git_stash.handle_pop,
-        "git stash pop stash@{index}(应用回工作区并删除该条;冲突时条目保留)",
-    ),
-    (
-        "/spcode/git-stash-drop",  # 2026-08-21
-        ["POST"],
-        git_stash.handle_drop,
-        "git stash drop stash@{index}(删除该条,不触碰工作区)",
-    ),
-    (
         "/spcode/code-check",  # 2026-08-12
         ["POST"],
         code_check.handle,
@@ -194,26 +99,12 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
 
 # 旧方法名 -> 新模块级 handler (for back-compat / introspection)
 HANDLERS: dict[str, Callable] = {
-    "handle_post_git_revert": git_revert.handle,  # v2.17.0 (2026-07-16)
-    "handle_post_git_reset": git_reset.handle,  # v2.27.0 (2026-09-09)
-    "handle_post_git_squash": git_squash.handle,  # 2026-08-03
-    "handle_post_git_tag_create": git_tag_create.handle,  # 2026-09-12
     "handle_get_codegraph_status": codegraph_status.handle,  # v2.14.x (2026-06-28)
     "handle_get_vivado_status": vivado_status.handle,  # PR-4 2026-07-23
-    "handle_post_git_merge": git_merge.handle,  # v2.22.0 (2026-07-28)
-    "handle_post_git_cherry_pick": git_cherry_pick.handle,  # v2.22.0 (2026-07-28)
-    "handle_get_git_conflict_status": git_conflict_status.handle,  # v2.22.0 (2026-07-28)
-    "handle_post_git_conflict_resolve": git_conflict_resolve.handle,  # v2.22.0 (2026-07-28)
-    "handle_post_git_conflict_continue": git_conflict_continue.handle,  # v2.22.0 (2026-07-28)
-    "handle_post_git_conflict_abort": git_conflict_abort.handle,  # v2.22.0 (2026-07-28)
     "handle_post_git_pull": git_pull.handle,  # 2026-08-12
     "handle_post_git_push": git_push.handle,  # 2026-08-12
     "handle_post_git_remote_set_url": git_remote_set_url.handle,  # 2026-08-12
     "handle_post_git_remote_remove": git_remote_remove.handle,  # 2026-08-16
-    "handle_get_git_stash": git_stash.handle_list,  # 2026-08-21
-    "handle_post_git_stash": git_stash.handle_push,  # 2026-08-21
-    "handle_post_git_stash_pop": git_stash.handle_pop,  # 2026-08-21
-    "handle_post_git_stash_drop": git_stash.handle_drop,  # 2026-08-21
     "handle_post_code_check": code_check.handle,  # 2026-08-12
     "handle_post_code_format": code_format.handle,  # 2026-08-12
 }
@@ -357,10 +248,5 @@ __all__ = [
     "git_push",  # 2026-08-12
     "git_remote_remove",  # 2026-08-16
     "git_remote_set_url",  # 2026-08-12
-    "git_reset",  # v2.27.0
-    "git_revert",  # v2.17.0
-    "git_squash",  # 2026-08-03
-    "git_stash",  # 2026-08-21
-    "git_tag_create",  # 2026-09-12
     "vivado_status",  # PR-4 2026-07-23
 ]

@@ -178,65 +178,48 @@ def test_local_git_writes_removed_from_chat_consumer_fields() -> None:
     } & set(CHAT_FIELDS)
 
 
+def test_history_git_removed_from_chat_consumer_fields() -> None:
+    """The core owns Git history, conflict, stash and tag auth after migration."""
+    from tools.webapi._chat_access import CHAT_FIELDS
+
+    assert not {
+        "git-merge",
+        "git-cherry-pick",
+        "git-revert",
+        "git-reset",
+        "git-squash",
+        "git-conflict-status",
+        "git-conflict-resolve",
+        "git-conflict-continue",
+        "git-conflict-abort",
+        "git-stash",
+        "git-stash-pop",
+        "git-stash-drop",
+        "git-tag-create",
+    } & set(CHAT_FIELDS)
+
+
 def test_routes_table_covers_all_endpoints() -> None:
     routes = {entry[0] for entry in ROUTES}
     assert routes == {
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
-        "/spcode/git-revert",  # v2.17.0 PR-G
-        "/spcode/git-reset",  # v2.27.0 (2026-09-09) 重置当前分支到指定 commit
         "/spcode/vivado-status",  # PR-4 (2026-07-23)
-        # ── v2.22.0+ 冲突/合并系列(此前漏记,2026-08-06 对账补登) ──
-        "/spcode/git-merge",
-        "/spcode/git-cherry-pick",
-        "/spcode/git-conflict-status",
-        "/spcode/git-conflict-resolve",
-        "/spcode/git-conflict-continue",
-        "/spcode/git-conflict-abort",
         "/spcode/git-pull",
         "/spcode/git-push",
         "/spcode/git-remote-set-url",
         "/spcode/git-remote-remove",  # 2026-08-16 — 删除 remote (POST)
         "/spcode/code-check",
         "/spcode/code-format",
-        "/spcode/git-tag-create",  # 2026-09-12 创建轻量 tag(提交对话框打 tag)
-        "/spcode/git-squash",  # 2026-08-03
-        # ── 2026-08-06 静默操作系列 ──
         "/spcode/codegraph-set",
         "/spcode/operation-progress",
-        # ── 2026-08-20 / 2026-08-21 ──
-        "/spcode/git-stash",
-        "/spcode/git-stash-pop",
-        "/spcode/git-stash-drop",
-        # ── 2026-09-08 codegraph init/update ──
         "/spcode/codegraph-init",
     }
     # Methods sanity:
     methods = [m for entry in ROUTES for m in entry[1]]
-    assert methods.count("GET") == 5
-    assert methods.count("POST") == 20
+    assert methods.count("GET") == 3
+    assert methods.count("POST") == 8
     assert methods.count("PATCH") == 0
     assert methods.count("DELETE") == 0
-
-
-class TestV217NewEndpointsSmoke:
-    """v2.17.0 6 个新端点的 smoke 验证(纯 import + route 检查)。
-
-    spec §6.4 端到端烟囱测试:每个新端点被注册到 ROUTES 表 + handler
-    模块可正确 import。handler 的实质逻辑在专属 test file
-    (``tests/test_git_*``) 验证。
-    """
-
-    @staticmethod
-    def _route_paths() -> set[str]:
-        from tools.webapi import ROUTES
-
-        return {r[0] for r in ROUTES}
-
-    def test_git_revert_route_registered(self) -> None:
-        from tools.webapi import git_revert
-
-        assert git_revert.handle is not None
-        assert "/spcode/git-revert" in self._route_paths()
 
 
 class TestGitRemoteSyncEndpointsSmoke:
@@ -468,7 +451,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 25
+    assert plugin.context.register_web_api.call_count == 11
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -486,7 +469,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 25
+    assert call_count == 11
 
 
 @pytest.mark.asyncio
