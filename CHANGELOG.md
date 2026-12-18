@@ -4,10 +4,19 @@ spcode 工具箱的版本变更记录。格式参考 [Keep a Changelog](https://
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。本文件由 AstrBot Dashboard 插件页的
 「更新日志」按钮直接读取并渲染。
 
-## 未发布
+## [v2.37.0] - 2026-12-18
+
+### 变更
 
 - 需要与 AstrBot 同步升级。项目管理、目录选择、工作树和开发规范迁至 AstrBot，移除插件的项目指令、整组 /agentsmd 及相关设置。
 - Git、文件操作和行内评论跟随会话工作目录。Web API 校验会话归属与工作树选择，拒绝过期的目录。详见 README 的工作区与升级说明。
+- ChatUI 工作台后端迁至 AstrBot 核心：文件浏览与写入、文档管理、文件引用与二进制预览、评审注释、终端页、顺便问问与全部 Git 接口改由核心提供，Dashboard 改调核心 API。
+
+### 移除
+
+- 移除插件侧已迁入内核的 20 余个 Web API 实现（文件工作区、Git、终端、btw、评审注释），不再与核心保留重复实现。
+- 移除插件的 `git_path` 配置读取，Git 可执行文件改由内核统一解析（随包 Git 优先、系统 PATH 兜底、支持全局路径覆盖）。
+- 插件保留 code_check / code_format / codegraph / vivado / operation-progress 与 LLM 开发工具；未启用插件时 ChatUI 隐藏代码检查与格式化按钮。
 
 ## [v2.36.0] - 2026-11-22
 
