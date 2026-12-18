@@ -410,7 +410,7 @@ def test_revert_passes_through_GIT_AUTHOR_EMAIL(loaded_umo, existing_repo, monke
         )
     )
     # env 透传:验证 _build_git_env 返回了 GIT_AUTHOR_EMAIL
-    from tools.webapi.git_commit import _build_git_env
+    from tools.webapi._helpers import _build_git_env
 
     env = _build_git_env()
     assert env is not None

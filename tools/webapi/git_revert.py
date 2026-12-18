@@ -18,6 +18,7 @@ import time as _time
 from typing import TYPE_CHECKING
 
 from ._helpers import (
+    _build_git_env,
     _classify_revert_stderr,
     _git_endpoint_preflight,
     _JSONResponseCompat,
@@ -25,7 +26,6 @@ from ._helpers import (
     _run_git_async,
     ReasonCode,
 )
-from .git_commit import _build_git_env
 from .._helpers import _is_commit_ref
 
 if TYPE_CHECKING:

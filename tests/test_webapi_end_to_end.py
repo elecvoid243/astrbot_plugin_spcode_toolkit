@@ -95,6 +95,16 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
             "/spcode/terminal/stop",
             "/spcode/terminal/status",
             "/spcode/btw",
+            "/spcode/git-init",
+            "/spcode/git-stage",
+            "/spcode/git-unstage",
+            "/spcode/git-commit",
+            "/spcode/git-commit-amend",
+            "/spcode/git-branch-create",
+            "/spcode/git-branch-delete",
+            "/spcode/git-branch-switch",
+            "/spcode/file-restore",
+            "/spcode/file-discard-hunk",
         }
         & routes
     )
@@ -130,6 +140,16 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
         "handle_post_terminal_stop",
         "handle_get_terminal_status",
         "handle_post_btw",
+        "handle_post_git_init",
+        "handle_post_git_stage",
+        "handle_post_git_unstage",
+        "handle_post_git_commit",
+        "handle_post_git_commit_amend",
+        "handle_post_git_branch_create",
+        "handle_post_git_branch_delete",
+        "handle_post_git_branch_switch",
+        "handle_post_file_restore",
+        "handle_post_file_discard_hunk",
     } & set(HANDLERS)
 
 
@@ -140,20 +160,28 @@ def test_btw_removed_from_chat_consumer_fields() -> None:
     assert "btw" not in CHAT_FIELDS
 
 
+def test_local_git_writes_removed_from_chat_consumer_fields() -> None:
+    """The core owns local Git write auth and routing after the migration."""
+    from tools.webapi._chat_access import CHAT_FIELDS
+
+    assert not {
+        "git-init",
+        "git-stage",
+        "git-unstage",
+        "git-commit",
+        "git-commit-amend",
+        "git-branch-create",
+        "git-branch-delete",
+        "git-branch-switch",
+        "file-restore",
+        "file-discard-hunk",
+    } & set(CHAT_FIELDS)
+
+
 def test_routes_table_covers_all_endpoints() -> None:
     routes = {entry[0] for entry in ROUTES}
     assert routes == {
-        "/spcode/git-stage",  # PR-3 (2026-06-24)
-        "/spcode/git-unstage",  # PR-4 (2026-06-24)
-        "/spcode/git-commit",  # PR-5 (2026-06-24)
-        "/spcode/file-restore",
-        "/spcode/file-discard-hunk",  # v2.16.0 (2026-07-06)
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
-        # ── v2.17.0 (2026-07-15) PR-B ~ PR-G 新增 6 端点 ──
-        "/spcode/git-init",  # v2.17.0 PR-B
-        "/spcode/git-branch-create",  # v2.17.0 PR-D
-        "/spcode/git-branch-delete",  # v2.17.0 PR-E
-        "/spcode/git-branch-switch",  # v2.17.0 PR-F
         "/spcode/git-revert",  # v2.17.0 PR-G
         "/spcode/git-reset",  # v2.27.0 (2026-09-09) 重置当前分支到指定 commit
         "/spcode/vivado-status",  # PR-4 (2026-07-23)
@@ -170,7 +198,6 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/git-remote-remove",  # 2026-08-16 — 删除 remote (POST)
         "/spcode/code-check",
         "/spcode/code-format",
-        "/spcode/git-commit-amend",
         "/spcode/git-tag-create",  # 2026-09-12 创建轻量 tag(提交对话框打 tag)
         "/spcode/git-squash",  # 2026-08-03
         # ── 2026-08-06 静默操作系列 ──
@@ -186,7 +213,7 @@ def test_routes_table_covers_all_endpoints() -> None:
     # Methods sanity:
     methods = [m for entry in ROUTES for m in entry[1]]
     assert methods.count("GET") == 5
-    assert methods.count("POST") == 30
+    assert methods.count("POST") == 20
     assert methods.count("PATCH") == 0
     assert methods.count("DELETE") == 0
 
@@ -204,31 +231,6 @@ class TestV217NewEndpointsSmoke:
         from tools.webapi import ROUTES
 
         return {r[0] for r in ROUTES}
-
-    def test_git_init_route_registered(self) -> None:
-        from tools.webapi import git_init
-        from tools.webapi import ROUTES  # noqa: F401  (consistency)
-
-        assert git_init.handle is not None
-        assert "/spcode/git-init" in self._route_paths()
-
-    def test_git_branch_create_route_registered(self) -> None:
-        from tools.webapi import git_branch_create
-
-        assert git_branch_create.handle is not None
-        assert "/spcode/git-branch-create" in self._route_paths()
-
-    def test_git_branch_delete_route_registered(self) -> None:
-        from tools.webapi import git_branch_delete
-
-        assert git_branch_delete.handle is not None
-        assert "/spcode/git-branch-delete" in self._route_paths()
-
-    def test_git_branch_switch_route_registered(self) -> None:
-        from tools.webapi import git_branch_switch
-
-        assert git_branch_switch.handle is not None
-        assert "/spcode/git-branch-switch" in self._route_paths()
 
     def test_git_revert_route_registered(self) -> None:
         from tools.webapi import git_revert
@@ -285,22 +287,6 @@ class TestCodeToolsEndpointsSmoke:
 
         assert code_format.handle is not None
         assert "/spcode/code-format" in self._route_paths()
-
-
-class TestGitCommitAmendEndpointSmoke:
-    """2026-08-13 git-commit-amend route registration smoke."""
-
-    @staticmethod
-    def _route_paths() -> set[str]:
-        from tools.webapi import ROUTES
-
-        return {route[0] for route in ROUTES}
-
-    def test_git_commit_amend_route_registered(self) -> None:
-        from tools.webapi import git_commit_amend
-
-        assert git_commit_amend.handle is not None
-        assert "/spcode/git-commit-amend" in self._route_paths()
 
 
 class TestGitRemotesEndpointsSmoke:
@@ -482,7 +468,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 35
+    assert plugin.context.register_web_api.call_count == 25
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -500,7 +486,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 35
+    assert call_count == 25
 
 
 @pytest.mark.asyncio
@@ -571,11 +557,6 @@ async def test_wrap_post_umo_body_wins_over_query(
 
 
 # ─── v2.16.0 (2026-07-06) file-discard-hunk ───────────────────────
-
-
-def test_handlers_dict_has_discard_hunk_entry() -> None:
-    """HANDLERS 表应包含 handle_post_file_discard_hunk(v2.16.0)。"""
-    assert "handle_post_file_discard_hunk" in HANDLERS
 
 
 @pytest.mark.asyncio

@@ -21,6 +21,8 @@ import time as _time
 from typing import TYPE_CHECKING
 
 from ._helpers import (
+    _build_git_env,
+    _classify_commit_error,
     _detect_conflict_operation,
     _git_endpoint_preflight,
     _JSONResponseCompat,
@@ -28,7 +30,6 @@ from ._helpers import (
     _run_git_async,
     ReasonCode,
 )
-from .git_commit import _build_git_env, _classify_commit_error
 
 if TYPE_CHECKING:
     from main import SPCodeToolkit

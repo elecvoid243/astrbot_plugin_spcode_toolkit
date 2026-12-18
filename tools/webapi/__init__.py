@@ -17,19 +17,11 @@ from . import (
     codegraph_init,  # 2026-09-08 静默初始化/更新 codegraph 索引 (POST /spcode/codegraph-init)
     codegraph_set,  # 2026-08-06 静默切换 codegraph 项目 (POST /spcode/codegraph-set)
     codegraph_status,  # v2.14.x (2026-06-28)
-    file_discard_hunk,  # v2.16.0 (2026-07-06)
-    file_restore,
-    git_branch_create,  # v2.17.0 (2026-07-16) — PR-D POST endpoint
-    git_branch_delete,  # v2.17.0 (2026-07-16) — PR-E POST endpoint
-    git_branch_switch,  # v2.17.0 (2026-07-16) — PR-F POST endpoint
     git_cherry_pick,  # v2.22.0 (2026-07-28)
-    git_commit,
-    git_commit_amend,  # 2026-08-13 — POST git-commit-amend
     git_conflict_abort,  # v2.22.0 (2026-07-28)
     git_conflict_continue,  # v2.22.0 (2026-07-28)
     git_conflict_resolve,  # v2.22.0 (2026-07-28)
     git_conflict_status,  # v2.22.0 (2026-07-28)
-    git_init,  # v2.17.0 (2026-07-16) - PR-B POST endpoint
     git_merge,  # v2.22.0 (2026-07-28)
     git_pull,  # 2026-08-12 — POST git-pull
     git_push,  # 2026-08-12 — POST git-push
@@ -38,10 +30,8 @@ from . import (
     git_reset,  # v2.27.0 (2026-09-09) — POST git-reset (SourceTree 式重置)
     git_revert,  # v2.17.0 (2026-07-16) - PR-G POST endpoint
     git_squash,  # 2026-08-03 - POST git-squash (HEAD 锚定连续压缩)
-    git_stage,
     git_stash,  # 2026-08-21 — GET/POST git-stash (stash 列表 + stash push -u)
     git_tag_create,  # 2026-09-12 — POST git-tag-create(提交对话框打 tag)
-    git_unstage,
     operation_progress,  # 2026-08-06 静默操作实时进度 (GET /spcode/operation-progress)
     vivado_status,  # PR-4 2026-07-23
 )
@@ -69,24 +59,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "查询静默操作实时进度(供 dashboard 轮询)",
     ),
     (
-        "/spcode/git-branch-create",  # v2.17.0 (2026-07-16) — PR-D
-        ["POST"],
-        git_branch_create.handle,
-        "git branch <name> (从当前 HEAD 拉新分支)",
-    ),
-    (
-        "/spcode/git-branch-delete",  # v2.17.0 (2026-07-16) — PR-E
-        ["POST"],
-        git_branch_delete.handle,
-        "git branch -d/-D (硬禁 current branch)",
-    ),
-    (
-        "/spcode/git-branch-switch",  # v2.17.0 (2026-07-16) — PR-F
-        ["POST"],
-        git_branch_switch.handle,
-        "git switch <name> (支持 create/detach/force 跨字段)",
-    ),
-    (
         "/spcode/git-revert",  # v2.17.0 (2026-07-16) — PR-G
         ["POST"],
         git_revert.handle,
@@ -105,52 +77,10 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "git reset --soft <oldest>^ + commit (压缩 HEAD 起连续 N 条提交)",
     ),
     (
-        "/spcode/git-init",  # v2.17.0 (2026-07-15)
-        ["POST"],
-        git_init.handle,
-        "在已存在空目录上 git init(独立 preflight,无 umo 解析)",
-    ),
-    (
-        "/spcode/git-stage",
-        ["POST"],
-        git_stage.handle,
-        "git add(指定文件 or all,互斥)",
-    ),
-    (
-        "/spcode/git-unstage",
-        ["POST"],
-        git_unstage.handle,
-        "git reset HEAD(指定文件 or all,互斥)",
-    ),
-    (
-        "/spcode/git-commit",
-        ["POST"],
-        git_commit.handle,
-        "git commit(严格最小,仅 message)",
-    ),
-    (
-        "/spcode/git-commit-amend",  # 2026-08-13
-        ["POST"],
-        git_commit_amend.handle,
-        "修改当前 HEAD 提交信息（拒绝 staged / merge commit / 冲突中）",
-    ),
-    (
         "/spcode/git-tag-create",  # 2026-09-12
         ["POST"],
         git_tag_create.handle,
         "创建轻量 tag（提交对话框顺带打 tag,rev 默认 HEAD）",
-    ),
-    (
-        "/spcode/file-restore",
-        ["POST"],
-        file_restore.handle,
-        "恢复工作区中某一文件相对 index 的改动",
-    ),
-    (
-        "/spcode/file-discard-hunk",  # v2.16.0 (2026-07-06)
-        ["POST"],
-        file_discard_hunk.handle,
-        "按 hunk 丢弃工作区改动(unified diff 文本入参,git apply --reverse)",
     ),
     (
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
@@ -264,20 +194,10 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
 
 # 旧方法名 -> 新模块级 handler (for back-compat / introspection)
 HANDLERS: dict[str, Callable] = {
-    "handle_post_git_branch_create": git_branch_create.handle,  # v2.17.0 (2026-07-16)
-    "handle_post_git_branch_delete": git_branch_delete.handle,  # v2.17.0 (2026-07-16)
-    "handle_post_git_branch_switch": git_branch_switch.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_revert": git_revert.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_reset": git_reset.handle,  # v2.27.0 (2026-09-09)
     "handle_post_git_squash": git_squash.handle,  # 2026-08-03
-    "handle_post_file_discard_hunk": file_discard_hunk.handle,
-    "handle_post_file_restore": file_restore.handle,
-    "handle_post_git_stage": git_stage.handle,
-    "handle_post_git_unstage": git_unstage.handle,
-    "handle_post_git_commit": git_commit.handle,
-    "handle_post_git_commit_amend": git_commit_amend.handle,  # 2026-08-13
     "handle_post_git_tag_create": git_tag_create.handle,  # 2026-09-12
-    "handle_post_git_init": git_init.handle,  # v2.17.0 (2026-07-15)
     "handle_get_codegraph_status": codegraph_status.handle,  # v2.14.x (2026-06-28)
     "handle_get_vivado_status": vivado_status.handle,  # PR-4 2026-07-23
     "handle_post_git_merge": git_merge.handle,  # v2.22.0 (2026-07-28)
@@ -433,14 +353,6 @@ __all__ = [
     "code_format",  # 2026-08-12
     "codegraph_init",  # 2026-09-08
     "codegraph_status",  # v2.14.x (2026-06-28)
-    "file_discard_hunk",  # v2.16.0 (2026-07-06)
-    "file_restore",
-    "git_branch_create",  # v2.17.0
-    "git_branch_delete",  # v2.17.0
-    "git_branch_switch",  # v2.17.0
-    "git_commit",
-    "git_commit_amend",  # 2026-08-13
-    "git_init",  # v2.17.0
     "git_pull",  # 2026-08-12
     "git_push",  # 2026-08-12
     "git_remote_remove",  # 2026-08-16
@@ -448,9 +360,7 @@ __all__ = [
     "git_reset",  # v2.27.0
     "git_revert",  # v2.17.0
     "git_squash",  # 2026-08-03
-    "git_stage",
     "git_stash",  # 2026-08-21
     "git_tag_create",  # 2026-09-12
-    "git_unstage",
     "vivado_status",  # PR-4 2026-07-23
 ]

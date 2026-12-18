@@ -180,42 +180,6 @@ async def _run_git_async(
     }
 
 
-async def _get_staged_files(git_bin: str, directory: str) -> list[str]:
-    """Return staged repository-relative paths from Git.
-
-    Git's NUL-delimited format is used so path whitespace, quotes,
-    backslashes, Unicode text, and newlines remain data rather than
-    record delimiters (v2.21 canonical-paths fix).
-
-    Args:
-        git_bin: Git executable path.
-        directory: Repository worktree directory.
-
-    Returns:
-        Staged paths in Git output order. Returns an empty list when the
-        Git query fails.
-    """
-    result = await _run_git_async(
-        [
-            git_bin,
-            "-C",
-            directory,
-            "-c",
-            "color.ui=never",
-            "diff",
-            "--relative",
-            "--cached",
-            "--name-only",
-            "-z",
-            "--diff-filter=AMRD",
-        ],
-        encoding="utf-8",
-    )
-    if not result["ok"]:
-        return []
-    return [path for path in result.get("stdout", "").split("\0") if path]
-
-
 async def _run_git_async_bytes(
     cmd_args: list[str],
     cwd: str = "",
@@ -537,7 +501,8 @@ async def _working_directory(
         root = await _request.require_chat_workspace(worktree=worktree)
     except PermissionError as exc:
         logger.error(
-            "Worktree access denied\n%s", "".join(traceback.format_tb(exc.__traceback__))
+            "Worktree access denied\n%s",
+            "".join(traceback.format_tb(exc.__traceback__)),
         )
         return "", ReasonCode.WORKTREE_INVALID
     return str(root), None
@@ -620,110 +585,67 @@ async def _git_endpoint_preflight(
     }
 
 
-# Added by v2170impl on 2026-07-16 09:26 CST.
-async def _git_init_preflight(
-    plugin: object,
-    *,
-    path: str,
-    force: bool = False,
-) -> tuple[dict | None, dict | None]:
-    """Run the git-init-only path preflight.
+def _build_git_env() -> dict[str, str] | None:
+    """Pass through explicit Git author/committer environment variables.
 
-    Unlike ``_git_endpoint_preflight``, this helper does not resolve a loaded
-    project or probe for an existing Git repository.
-
-    ``force=True`` (v2.17.1) skips the ``directory_not_empty`` check, allowing
-    initialization of a non-empty directory. It does NOT bypass
-    ``already_a_git_repo`` (hard-ban), ``path_not_directory``, or
-    ``path_unsafe`` - those are unconditional safety guards.
+    Returns:
+        The explicit GIT_AUTHOR_*/GIT_COMMITTER_* subset, or None.
     """
-    from .._path_safety import is_path_safe as _is_path_safe
-
-    if not isinstance(path, str) or not path.strip():
-        return _make_envelope(
-            success=False,
-            reason=ReasonCode.INVALID_PARAM,
-            elapsed_ms=0,
-            path=path or "",
-        ), None
-
-    target = Path(path).resolve()
-    if not Path(path).is_absolute():
-        return _make_envelope(
-            success=False,
-            reason=ReasonCode.PATH_UNSAFE,
-            elapsed_ms=0,
-            path=path,
-        ), None
-
-    blacklist = plugin._config.get("file_remove_blacklist")  # type: ignore[attr-defined]
-    ok, safety_reason = _is_path_safe(target, user_blacklist=blacklist)
-    if not ok:
-        return _make_envelope(
-            success=False,
-            reason=ReasonCode.PATH_UNSAFE,
-            elapsed_ms=0,
-            path=path,
-            stderr=safety_reason,
-        ), None
-
-    if not target.exists() or not target.is_dir():
-        return _make_envelope(
-            success=False,
-            reason=ReasonCode.PATH_NOT_DIRECTORY,
-            elapsed_ms=0,
-            path=path,
-        ), None
-
-    # Existing repositories get their dedicated reason before non-empty.
-    if (target / ".git").exists():
-        return _make_envelope(
-            success=False,
-            reason=ReasonCode.ALREADY_A_GIT_REPO,
-            elapsed_ms=0,
-            path=path,
-        ), None
-
-    # v2.17.1: force=True 跳过非空检查(允许在已有代码目录 init)。
-    # already_a_git_repo 检查在上面已完成,force 不绕过 hard-ban。
-    if not force and any(target.iterdir()):
-        return _make_envelope(
-            success=False,
-            reason=ReasonCode.DIRECTORY_NOT_EMPTY,
-            elapsed_ms=0,
-            path=path,
-        ), None
-
-    return None, {"path": str(target)}
+    env_subset: dict[str, str] = {}
+    for key in (
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_AUTHOR_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "GIT_COMMITTER_DATE",
+    ):
+        if key in os.environ:
+            env_subset[key] = os.environ[key]
+    return env_subset or None
 
 
-def _classify_switch_stderr(stderr: str) -> str:
-    """将 ``git switch`` 失败 stderr 映射到 ReasonCode。
-
-    真实 git 2.30+ stdout/stderr 实测模式:
-    - ``fatal: invalid reference: <name>`` (BRANCH_NOT_FOUND)
-    - ``error: pathspec '<name>' did not match any file(s) known to git`` (BRANCH_NOT_FOUND)
-    - ``fatal: a branch named '<name>' already exists`` (BRANCH_EXISTS)
-    - ``Your local changes ... would be overwritten`` (WORKTREE_DIRTY)
-    - ``fatal: '<name>' is not a valid branch name`` (INVALID_BRANCH)
-    """
+def _classify_commit_error(stderr: str, returncode: int = -1) -> str:
+    """Map git commit stderr text to the existing reason codes."""
     s = stderr.lower()
-    if "already exists" in s:
-        return ReasonCode.BRANCH_EXISTS
-    # 'invalid reference' / 'did not match' / 'not found' — 三种 git switch 失败模式
-    if "invalid reference" in s or "did not match" in s or "not found" in s:
-        return ReasonCode.BRANCH_NOT_FOUND
-    if "your local changes" in s or "would be overwritten" in s:
-        return ReasonCode.WORKTREE_DIRTY
-    if "not a valid branch name" in s:
-        return ReasonCode.INVALID_BRANCH
+    if any(
+        kw in s
+        for kw in (
+            "pre-commit hook",
+            "commit-msg hook",
+            "hook declined",
+            "hook script",
+            "hook failed",
+            "rejected by hook",
+        )
+    ):
+        return ReasonCode.HOOK_REJECTED
+    if any(
+        kw in s
+        for kw in (
+            "please tell me who you are",
+            "author identity unknown",
+            "please set your name and email",
+            "'git config user.email'",
+            "empty ident name",
+            "empty ident",
+        )
+    ):
+        return ReasonCode.IDENTITY_NOT_SET
+    if any(
+        kw in s
+        for kw in (
+            "nothing to commit",
+            "no changes added to commit",
+            "your branch is up to date",
+        )
+    ):
+        return ReasonCode.NOTHING_TO_COMMIT
     return ReasonCode.GIT_ERROR
 
 
 def _classify_revert_stderr(stderr: str) -> str:
     """将 ``git revert`` 失败 stderr 映射到 ReasonCode。"""
-    from .git_commit import _classify_commit_error
-
     classified = _classify_commit_error(stderr, returncode=-1)
     if classified != ReasonCode.GIT_ERROR:
         return classified
@@ -1393,8 +1315,6 @@ def _classify_merge_stderr(stderr: str, stdout: str = "") -> str:
     if "your local changes" in combined or "would be overwritten" in combined:
         return ReasonCode.WORKTREE_DIRTY
     # Delegate to commit classifier for hook/identity errors
-    from .git_commit import _classify_commit_error
-
     classified = _classify_commit_error(stderr, returncode=-1)
     if classified != ReasonCode.GIT_ERROR:
         return classified
@@ -1412,8 +1332,6 @@ def _classify_cherry_pick_stderr(stderr: str) -> str:
         return ReasonCode.COMMIT_NOT_FOUND
     if "your local changes" in s or "would be overwritten" in s:
         return ReasonCode.WORKTREE_DIRTY
-    from .git_commit import _classify_commit_error
-
     classified = _classify_commit_error(stderr, returncode=-1)
     if classified != ReasonCode.GIT_ERROR:
         return classified

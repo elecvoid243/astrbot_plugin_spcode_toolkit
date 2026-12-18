@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 
 from ._helpers import (
     ReasonCode,
+    _build_git_env,
+    _classify_commit_error,
     _detect_conflict_operation,
     _git_endpoint_preflight,
     _JSONResponseCompat,
@@ -20,7 +22,6 @@ from ._helpers import (
     _read_post_mutation_branch_state,
     _run_git_async,
 )
-from .git_commit import _build_git_env, _classify_commit_error
 
 if TYPE_CHECKING:
     from main import SPCodeToolkit
@@ -113,7 +114,16 @@ async def handle(
         args = [git_bin, "-C", directory, "-c", "color.ui=never", "commit", "--no-edit"]
         input_text = None
         if message:
-            args = [git_bin, "-C", directory, "-c", "color.ui=never", "commit", "-F", "-"]
+            args = [
+                git_bin,
+                "-C",
+                directory,
+                "-c",
+                "color.ui=never",
+                "commit",
+                "-F",
+                "-",
+            ]
             input_text = message
     else:
         cmd_parts = _CONTINUE_CMD[operation]
