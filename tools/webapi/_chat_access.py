@@ -6,15 +6,6 @@ from typing import Any
 from .._path_safety import is_path_safe
 
 CHAT_FIELDS: dict[str, set[str]] = {
-    "host-file-write": {
-        "umo",
-        "path",
-        "content",
-        "base_revision",
-        "encoding",
-        "newline",
-    },
-    "host-file-manage": {"umo", "path", "operation", "new_name"},
     "operation-progress": {"umo", "worktree"},
     "git-branch-create": {"force", "name", "start_point", "umo", "worktree"},
     "git-branch-delete": {"force", "name", "umo", "worktree"},
@@ -38,10 +29,6 @@ CHAT_FIELDS: dict[str, set[str]] = {
     "git-tag-create": {"rev", "tag", "umo", "worktree"},
     "file-restore": {"file", "umo", "worktree"},
     "file-discard-hunk": {"file", "patch_text", "scope", "umo", "worktree"},
-    "docs": {"content", "new_path", "path", "umo", "worktree"},
-    "file-write": {"content", "path", "umo", "worktree"},
-    "file-rename": {"new_name", "path", "umo", "worktree"},
-    "file-remove": {"path", "umo", "worktree"},
     "git-merge": {"ff_only", "message", "no_ff", "source", "squash", "umo", "worktree"},
     "git-cherry-pick": {"mainline", "ref", "umo", "worktree"},
     "git-conflict-status": {"umo", "worktree"},
@@ -106,11 +93,6 @@ async def authorize_chat_consumer(route: str, request: Any) -> None:
     root = await request.require_chat_workspace(worktree=values.get("worktree"))
     if route in {"git-init", "git-repo-check"}:
         await request.require_chat_workspace(values.get("path"))
-    if request.account.role == "admin" and route in {
-        "host-file-write",
-        "host-file-manage",
-    }:
-        return
     for key in (
         "path",
         "file",

@@ -40,11 +40,6 @@ def execute(request: dict[str, Any]) -> dict:
             else python_ripgrep.files
         )
         return {"ok": True, "lines": function(**parameters)}
-    if operation == "trash_file":
-        from tools._recycle import trash_file
-
-        trash_file(Path(parameters["path"]))
-        return {"ok": True}
     if operation not in OPERATIONS:
         raise ValueError(f"Unknown worker operation: {operation!r}")
     module_name, function_name = OPERATIONS[operation]

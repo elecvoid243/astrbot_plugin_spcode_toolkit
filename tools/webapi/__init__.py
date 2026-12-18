@@ -17,13 +17,8 @@ from . import (
     codegraph_init,  # 2026-09-08 静默初始化/更新 codegraph 索引 (POST /spcode/codegraph-init)
     codegraph_set,  # 2026-08-06 静默切换 codegraph 项目 (POST /spcode/codegraph-set)
     codegraph_status,  # v2.14.x (2026-06-28)
-    docs_crud,  # spec B (2026-07-11): POST/PATCH/DELETE /spcode/docs
     file_discard_hunk,  # v2.16.0 (2026-07-06)
-    file_remove,  # 2026-07-18: POST /spcode/file-remove(删除文件)
-    file_remove_restore,  # 2026-09-14: POST /spcode/file-remove/restore(回收站恢复)
-    file_rename,  # 2026-07-18: POST /spcode/file-rename(同目录重命名)
     file_restore,
-    file_write,  # 2026-07-17: POST /spcode/file-write(通用文本覆写)
     git_branch_create,  # v2.17.0 (2026-07-16) — PR-D POST endpoint
     git_branch_delete,  # v2.17.0 (2026-07-16) — PR-E POST endpoint
     git_branch_switch,  # v2.17.0 (2026-07-16) — PR-F POST endpoint
@@ -47,8 +42,6 @@ from . import (
     git_stash,  # 2026-08-21 — GET/POST git-stash (stash 列表 + stash push -u)
     git_tag_create,  # 2026-09-12 — POST git-tag-create(提交对话框打 tag)
     git_unstage,
-    host_file_write,
-    host_file_manage,
     operation_progress,  # 2026-08-06 静默操作实时进度 (GET /spcode/operation-progress)
     vivado_status,  # PR-4 2026-07-23
 )
@@ -57,18 +50,6 @@ logger = logging.getLogger(__name__)
 
 # (route, methods, handler, desc) — registration order is stable
 ROUTES: list[tuple[str, list[str], Callable, str]] = [
-    (
-        "/spcode/host-file-manage",
-        ["POST"],
-        host_file_manage.handle,
-        "Manage a single host file",
-    ),
-    (
-        "/spcode/host-file-write",
-        ["POST"],
-        host_file_write.handle,
-        "Save a host text file against its revision",
-    ),
     (
         "/spcode/codegraph-set",  # 2026-08-06 静默切换 codegraph 默认项目
         ["POST"],
@@ -166,12 +147,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "恢复工作区中某一文件相对 index 的改动",
     ),
     (
-        "/spcode/file-remove/restore",  # 2026-09-14
-        ["POST"],
-        file_remove_restore.handle,
-        "从系统回收站恢复被 astrbot_file_remove 删除的文件",
-    ),
-    (
         "/spcode/file-discard-hunk",  # v2.16.0 (2026-07-06)
         ["POST"],
         file_discard_hunk.handle,
@@ -182,42 +157,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         ["GET"],
         codegraph_status.handle,
         "获取 codegraph MCP 运行状态(供 dashboard 显示)",
-    ),
-    (
-        "/spcode/docs",  # spec B (2026-07-11) — create / upsert
-        ["POST"],
-        docs_crud.handle_post_docs,
-        "创建或覆盖 docs 文件(写到工作区,后续走 Git Diff 提交)",
-    ),
-    (
-        "/spcode/docs",  # spec B (2026-07-11) — rename
-        ["PATCH"],
-        docs_crud.handle_patch_docs,
-        "重命名 docs 文件(纯文件系统 mv,git 后续识别 rename)",
-    ),
-    (
-        "/spcode/docs",  # spec B (2026-07-11) — delete
-        ["DELETE"],
-        docs_crud.handle_delete_docs,
-        "从工作区删除 docs 文件(unlink,不调 git rm)",
-    ),
-    (
-        "/spcode/file-write",  # 2026-07-17 — workspace file editor
-        ["POST"],
-        file_write.handle,
-        "保存 repo 文本文件(不限扩展名,upsert: 不存在则新建,响应带 created)",
-    ),
-    (
-        "/spcode/file-rename",  # 2026-07-18 — workspace file editor
-        ["POST"],
-        file_rename.handle,
-        "同目录重命名 repo 文件(不限扩展名,new_name 为纯文件名)",
-    ),
-    (
-        "/spcode/file-remove",  # 2026-07-18 — workspace file editor
-        ["POST"],
-        file_remove.handle,
-        "删除 repo 文件(不限扩展名,仅文件,目录拒绝)",
     ),
     (
         "/spcode/vivado-status",  # PR-4 2026-07-23
@@ -340,14 +279,6 @@ HANDLERS: dict[str, Callable] = {
     "handle_post_git_tag_create": git_tag_create.handle,  # 2026-09-12
     "handle_post_git_init": git_init.handle,  # v2.17.0 (2026-07-15)
     "handle_get_codegraph_status": codegraph_status.handle,  # v2.14.x (2026-06-28)
-    "handle_post_docs": docs_crud.handle_post_docs,  # spec B (2026-07-11)
-    "handle_patch_docs": docs_crud.handle_patch_docs,  # spec B (2026-07-11)
-    "handle_delete_docs": docs_crud.handle_delete_docs,  # spec B (2026-07-11)
-    "handle_post_host_file_manage": host_file_manage.handle,
-    "handle_post_host_file_write": host_file_write.handle,
-    "handle_post_file_write": file_write.handle,  # 2026-07-17
-    "handle_post_file_rename": file_rename.handle,  # 2026-07-18
-    "handle_post_file_remove": file_remove.handle,  # 2026-07-18
     "handle_get_vivado_status": vivado_status.handle,  # PR-4 2026-07-23
     "handle_post_git_merge": git_merge.handle,  # v2.22.0 (2026-07-28)
     "handle_post_git_cherry_pick": git_cherry_pick.handle,  # v2.22.0 (2026-07-28)
@@ -502,12 +433,8 @@ __all__ = [
     "code_format",  # 2026-08-12
     "codegraph_init",  # 2026-09-08
     "codegraph_status",  # v2.14.x (2026-06-28)
-    "docs_crud",  # spec B (2026-07-11)
     "file_discard_hunk",  # v2.16.0 (2026-07-06)
-    "file_remove",  # 2026-07-18
-    "file_rename",  # 2026-07-18
     "file_restore",
-    "file_write",  # 2026-07-17
     "git_branch_create",  # v2.17.0
     "git_branch_delete",  # v2.17.0
     "git_branch_switch",  # v2.17.0

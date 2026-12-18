@@ -110,9 +110,10 @@ def _record_turn_removal(
     """删除成功后向 agent 上下文记录 changed_files 条目(kind=remove)。
 
     主仓库的 agent runner 会把 ``AstrAgentContext.extra["changed_files"]``
-    聚合为 ChatUI 回合文件变更总结卡片;卡片的"撤销删除"按钮再经
-    ``POST /spcode/file-remove/restore`` 把文件从回收站搬回原位。
-    防御式 getattr——轻量测试上下文没有 extra 字段,直接跳过。
+    聚合为 ChatUI 回合文件变更总结卡片;卡片的"撤销删除"按钮再经核心
+    ``POST /api/v1/chat/file-changes/restore-removed`` 按确切删除记录把文件
+    从回收站搬回原位。防御式 getattr——轻量测试上下文没有 extra 字段,
+    直接跳过。
     """
     if not (isinstance(result, dict) and result.get("ok")):
         return

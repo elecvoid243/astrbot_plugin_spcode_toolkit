@@ -68,6 +68,13 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
             "/spcode/file-binary",
             "/spcode/file-search",
             "/spcode/file-name-search",
+            "/spcode/file-write",
+            "/spcode/file-rename",
+            "/spcode/file-remove",
+            "/spcode/file-remove/restore",
+            "/spcode/docs",
+            "/spcode/host-file-write",
+            "/spcode/host-file-manage",
             "/spcode/git-repo-check",
             "/spcode/git-status",
             "/spcode/git-diff",
@@ -95,6 +102,14 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
         "handle_get_file_browser",
         "handle_post_file_search",
         "handle_post_file_name_search",
+        "handle_post_file_write",
+        "handle_post_file_rename",
+        "handle_post_file_remove",
+        "handle_post_docs",
+        "handle_patch_docs",
+        "handle_delete_docs",
+        "handle_post_host_file_write",
+        "handle_post_host_file_manage",
         "handle_get_git_repo_check",
         "handle_get_git_status",
         "handle_get_git_diff",
@@ -128,15 +143,12 @@ def test_btw_removed_from_chat_consumer_fields() -> None:
 def test_routes_table_covers_all_endpoints() -> None:
     routes = {entry[0] for entry in ROUTES}
     assert routes == {
-        "/spcode/host-file-write",
-        "/spcode/host-file-manage",
         "/spcode/git-stage",  # PR-3 (2026-06-24)
         "/spcode/git-unstage",  # PR-4 (2026-06-24)
         "/spcode/git-commit",  # PR-5 (2026-06-24)
         "/spcode/file-restore",
         "/spcode/file-discard-hunk",  # v2.16.0 (2026-07-06)
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
-        "/spcode/docs",  # spec B (2026-07-11)
         # ── v2.17.0 (2026-07-15) PR-B ~ PR-G 新增 6 端点 ──
         "/spcode/git-init",  # v2.17.0 PR-B
         "/spcode/git-branch-create",  # v2.17.0 PR-D
@@ -144,10 +156,6 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/git-branch-switch",  # v2.17.0 PR-F
         "/spcode/git-revert",  # v2.17.0 PR-G
         "/spcode/git-reset",  # v2.27.0 (2026-09-09) 重置当前分支到指定 commit
-        "/spcode/file-write",  # 2026-07-17 (workspace file editor)
-        "/spcode/file-rename",  # 2026-07-18 (workspace file editor)
-        "/spcode/file-remove",  # 2026-07-18 (workspace file editor)
-        "/spcode/file-remove/restore",  # 2026-09-14 回收站恢复(be03cc7 补登)
         "/spcode/vivado-status",  # PR-4 (2026-07-23)
         # ── v2.22.0+ 冲突/合并系列(此前漏记,2026-08-06 对账补登) ──
         "/spcode/git-merge",
@@ -178,11 +186,9 @@ def test_routes_table_covers_all_endpoints() -> None:
     # Methods sanity:
     methods = [m for entry in ROUTES for m in entry[1]]
     assert methods.count("GET") == 5
-    assert (
-        methods.count("POST") == 37
-    )  # +codegraph-init +git-reset +git-tag-create +file-remove/restore
-    assert methods.count("PATCH") == 1
-    assert methods.count("DELETE") == 1
+    assert methods.count("POST") == 30
+    assert methods.count("PATCH") == 0
+    assert methods.count("DELETE") == 0
 
 
 class TestV217NewEndpointsSmoke:
@@ -476,7 +482,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 44
+    assert plugin.context.register_web_api.call_count == 35
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -494,7 +500,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 44
+    assert call_count == 35
 
 
 @pytest.mark.asyncio

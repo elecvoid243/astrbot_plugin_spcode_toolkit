@@ -89,8 +89,6 @@ def _tool_implementation_context(
         "test_code_check_config_overrides.py",
         "test_code_crap.py",
         "test_file_remove.py",
-        "test_host_file_manage.py",
-        "test_safe_host_management.py",
     }
     if request.node.path.name in implementation_tests:
         from tools import _tool_runtime
