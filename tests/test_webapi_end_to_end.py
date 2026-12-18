@@ -40,18 +40,8 @@ def _make_minimal_plugin() -> MagicMock:
 # directly (because _wrap only injects umo/worktree/...; query-string filters
 # like n=20&author=foo are handled inline).  The dedicated
 # ``tests/test_git_log.py`` covers the full path with monkeypatched web.request.
-_SKIP_INLINE_HANDLERS = frozenset(
-    {
-        "handle_post_btw",  # v2.20 (2026-07-17) — 需要 body 形参(_wrap 注入)
-    }
-)
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "handler_name",
-    sorted(set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS),
-)
+@pytest.mark.parametrize("handler_name", sorted(HANDLERS.keys()))
 async def test_handler_callable_returns_dict(handler_name: str) -> None:
     """Every handler in :data:`HANDLERS` can be awaited with a mock
     plugin and returns a dict-shaped object (possibly an error envelope,
@@ -97,6 +87,7 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
             "/spcode/terminal/interrupt",
             "/spcode/terminal/stop",
             "/spcode/terminal/status",
+            "/spcode/btw",
         }
         & routes
     )
@@ -123,13 +114,15 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
         "handle_post_terminal_interrupt",
         "handle_post_terminal_stop",
         "handle_get_terminal_status",
+        "handle_post_btw",
     } & set(HANDLERS)
 
 
-def test_btw_handler_excluded_from_smoke() -> None:
-    """v2.20: handle_post_btw 需要 body 形参,smoke parametrize 自动调
-    handler(plugin) 无 body 会触发 TypeError (body is keyword-only)。"""
-    assert "handle_post_btw" not in (set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS)
+def test_btw_removed_from_chat_consumer_fields() -> None:
+    """The core owns btw auth and routing after the migration."""
+    from tools.webapi._chat_access import CHAT_FIELDS
+
+    assert "btw" not in CHAT_FIELDS
 
 
 def test_routes_table_covers_all_endpoints() -> None:
@@ -143,8 +136,6 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/file-restore",
         "/spcode/file-discard-hunk",  # v2.16.0 (2026-07-06)
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
-        # ── v2.20 (2026-07-17) — POST /spcode/btw ──
-        "/spcode/btw",  # v2.20 btw endpoint (顺便问问)
         "/spcode/docs",  # spec B (2026-07-11)
         # ── v2.17.0 (2026-07-15) PR-B ~ PR-G 新增 6 端点 ──
         "/spcode/git-init",  # v2.17.0 PR-B
@@ -188,7 +179,7 @@ def test_routes_table_covers_all_endpoints() -> None:
     methods = [m for entry in ROUTES for m in entry[1]]
     assert methods.count("GET") == 5
     assert (
-        methods.count("POST") == 38
+        methods.count("POST") == 37
     )  # +codegraph-init +git-reset +git-tag-create +file-remove/restore
     assert methods.count("PATCH") == 1
     assert methods.count("DELETE") == 1
@@ -485,7 +476,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 45
+    assert plugin.context.register_web_api.call_count == 44
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -503,7 +494,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 45
+    assert call_count == 44
 
 
 @pytest.mark.asyncio

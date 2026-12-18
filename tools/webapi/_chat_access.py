@@ -38,7 +38,6 @@ CHAT_FIELDS: dict[str, set[str]] = {
     "git-tag-create": {"rev", "tag", "umo", "worktree"},
     "file-restore": {"file", "umo", "worktree"},
     "file-discard-hunk": {"file", "patch_text", "scope", "umo", "worktree"},
-    "btw": {"umo", "prompt", "provider_id"},
     "docs": {"content", "new_path", "path", "umo", "worktree"},
     "file-write": {"content", "path", "umo", "worktree"},
     "file-rename": {"new_name", "path", "umo", "worktree"},

@@ -265,7 +265,6 @@ astrbot_plugin_spcode_toolkit/
         ├── file_discard_hunk.py  #   POST   /spcode/file-discard-hunk   (v2.16.0)
         ├── file_search.py        #   POST   /spcode/file-search         (v2.15.0)
         ├── file_name_search.py   #   POST   /spcode/file-name-search    (v2.15.0)
-        ├── btw.py                #   POST   /spcode/btw                 (v2.20, 一次性独立 LLM 请求)
         ├── file_write.py         #   POST   /spcode/file-write          (2026-07-17, 通用文本保存 upsert)
         ├── file_rename.py        #   POST   /spcode/file-rename         (2026-07-18, 同目录重命名)
         ├── file_remove.py        #   POST   /spcode/file-remove         (2026-07-18, 删除文件)
@@ -484,7 +483,6 @@ Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initial
 | `/spcode/file-discard-hunk` | POST | 按 hunk 丢弃工作区改动（unified diff 文本入参，`git apply --reverse`） | body: `{file, patch_text, umo, worktree?}` |
 | `/spcode/codegraph-status` | GET | codegraph MCP 运行状态 | - |
 | `/spcode/vivado-status` | GET | vivado MCP 运行状态快照 (PR-4 2026-07-23) | `umo` |
-| `/spcode/btw` | POST | 一次性独立 LLM 请求（顺便问问）：复用当前会话历史命中 prefix cache，不回写历史，无工具，纯文本输出 | body: `{prompt, umo}` |
 | `/spcode/file-write` | POST | 保存任意 repo 文本文件（不限扩展名；upsert：不存在则新建并自动建父目录，响应带 `created` 标志；目标是目录时 `file_not_found`） | body: `{path, content, umo, worktree?}` |
 | `/spcode/file-rename` | POST | 同目录重命名任意 repo 文件（不限扩展名；`new_name` 须为纯文件名；目标已存在 `file_exists`，源缺失 `file_not_found`） | body: `{path, new_name, umo, worktree?}` |
 | `/spcode/file-remove` | POST | 删除任意 repo 文件（不限扩展名；仅文件，目录拒绝 `git_error`；源缺失 `file_not_found`） | body: `{path, umo, worktree?}` |
@@ -525,9 +523,6 @@ Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initial
 | 业务结果 | `nothing_to_commit` / `nothing_staged`(legacy) | 无 staged 改动 |
 | 业务结果 | `hook_rejected` / `pre_commit_hook_failed`(legacy) | pre-commit / commit-msg 失败 |
 | 业务结果 | `identity_not_set` | user.email/name 未设 |
-| 业务结果 | `no_provider` | btw 端点专用：无可用 LLM Provider（v2.20） |
-| 业务结果 | `empty_response` | btw 端点专用：LLM 返回空文本（v2.20） |
-| 业务结果 | `llm_error` | btw 端点专用：LLM 调用异常（v2.20） |
 | 参数校验 | `invalid_param` | ref / max_files / content 等通用参数非法 |
 | ref/仓库 | `empty_repository` / `ref_not_found` / `commit_too_large` | 空仓库 / ref 不存在 / 输出超上限（git-show/git-file） |
 | file-search | `invalid_pattern` / `pattern_too_long` / `path_unsafe_filter` | pattern 非法 / >256 / path_filter 越界 |
