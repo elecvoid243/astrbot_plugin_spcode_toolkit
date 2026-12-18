@@ -31,7 +31,6 @@ def _make_minimal_plugin() -> MagicMock:
     plugin = MagicMock()
     plugin._config = {
         "codegraph_enabled": False,
-        "git_path": "",
     }
     return plugin
 
@@ -105,6 +104,10 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
             "/spcode/git-branch-switch",
             "/spcode/file-restore",
             "/spcode/file-discard-hunk",
+            "/spcode/git-pull",
+            "/spcode/git-push",
+            "/spcode/git-remote-set-url",
+            "/spcode/git-remote-remove",
         }
         & routes
     )
@@ -150,6 +153,10 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
         "handle_post_git_branch_switch",
         "handle_post_file_restore",
         "handle_post_file_discard_hunk",
+        "handle_post_git_pull",
+        "handle_post_git_push",
+        "handle_post_git_remote_set_url",
+        "handle_post_git_remote_remove",
     } & set(HANDLERS)
 
 
@@ -199,15 +206,23 @@ def test_history_git_removed_from_chat_consumer_fields() -> None:
     } & set(CHAT_FIELDS)
 
 
+def test_remote_git_removed_from_chat_consumer_fields() -> None:
+    """The core owns remote Git auth and routing after the migration."""
+    from tools.webapi._chat_access import CHAT_FIELDS
+
+    assert not {
+        "git-pull",
+        "git-push",
+        "git-remote-set-url",
+        "git-remote-remove",
+    } & set(CHAT_FIELDS)
+
+
 def test_routes_table_covers_all_endpoints() -> None:
     routes = {entry[0] for entry in ROUTES}
     assert routes == {
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
         "/spcode/vivado-status",  # PR-4 (2026-07-23)
-        "/spcode/git-pull",
-        "/spcode/git-push",
-        "/spcode/git-remote-set-url",
-        "/spcode/git-remote-remove",  # 2026-08-16 — 删除 remote (POST)
         "/spcode/code-check",
         "/spcode/code-format",
         "/spcode/codegraph-set",
@@ -217,37 +232,9 @@ def test_routes_table_covers_all_endpoints() -> None:
     # Methods sanity:
     methods = [m for entry in ROUTES for m in entry[1]]
     assert methods.count("GET") == 3
-    assert methods.count("POST") == 8
+    assert methods.count("POST") == 4
     assert methods.count("PATCH") == 0
     assert methods.count("DELETE") == 0
-
-
-class TestGitRemoteSyncEndpointsSmoke:
-    """2026-08-12 git pull/push/remote-set-url route registration smoke."""
-
-    @staticmethod
-    def _route_paths() -> set[str]:
-        from tools.webapi import ROUTES
-
-        return {route[0] for route in ROUTES}
-
-    def test_git_pull_route_registered(self) -> None:
-        from tools.webapi import git_pull
-
-        assert git_pull.handle is not None
-        assert "/spcode/git-pull" in self._route_paths()
-
-    def test_git_push_route_registered(self) -> None:
-        from tools.webapi import git_push
-
-        assert git_push.handle is not None
-        assert "/spcode/git-push" in self._route_paths()
-
-    def test_git_remote_set_url_route_registered(self) -> None:
-        from tools.webapi import git_remote_set_url
-
-        assert git_remote_set_url.handle is not None
-        assert "/spcode/git-remote-set-url" in self._route_paths()
 
 
 class TestCodeToolsEndpointsSmoke:
@@ -273,7 +260,7 @@ class TestCodeToolsEndpointsSmoke:
 
 
 class TestGitRemotesEndpointsSmoke:
-    """2026-08-16 git-remotes / git-remote-remove route registration smoke."""
+    """2026-08-16 git-remotes / git-remote-remove routes moved to the core."""
 
     @staticmethod
     def _route_paths() -> set[str]:
@@ -281,11 +268,8 @@ class TestGitRemotesEndpointsSmoke:
 
         return {entry[0] for entry in ROUTES}
 
-    def test_git_remote_remove_route_registered(self) -> None:
-        from tools.webapi import git_remote_remove
-
-        assert git_remote_remove.handle is not None
-        assert "/spcode/git-remote-remove" in self._route_paths()
+    def test_git_remote_remove_route_absent(self) -> None:
+        assert "/spcode/git-remote-remove" not in self._route_paths()
 
 
 # === _wrap adapter ====================================================
@@ -451,7 +435,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 11
+    assert plugin.context.register_web_api.call_count == 7
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -469,7 +453,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 11
+    assert call_count == 7
 
 
 @pytest.mark.asyncio

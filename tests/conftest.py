@@ -245,8 +245,5 @@ def _make_plugin() -> Any:
         "codegraph_enabled": True,
         "codegraph_project": "",
         "file_remove_blacklist": None,
-        "git_path": "",
     }
-    # v2.17.0: _git_binary() 从 config 读取 git_path,回退到 "git"
-    plugin._git_binary = lambda: plugin._config.get("git_path") or "git"
     return plugin

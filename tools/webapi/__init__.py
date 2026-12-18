@@ -17,10 +17,6 @@ from . import (
     codegraph_init,  # 2026-09-08 静默初始化/更新 codegraph 索引 (POST /spcode/codegraph-init)
     codegraph_set,  # 2026-08-06 静默切换 codegraph 项目 (POST /spcode/codegraph-set)
     codegraph_status,  # v2.14.x (2026-06-28)
-    git_pull,  # 2026-08-12 — POST git-pull
-    git_push,  # 2026-08-12 — POST git-push
-    git_remote_remove,  # 2026-08-16 — POST git-remote-remove
-    git_remote_set_url,  # 2026-08-12 — POST git-remote-set-url
     operation_progress,  # 2026-08-06 静默操作实时进度 (GET /spcode/operation-progress)
     vivado_status,  # PR-4 2026-07-23
 )
@@ -60,30 +56,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "获取 vivado MCP 运行状态快照(供 dashboard 显示)",
     ),
     (
-        "/spcode/git-pull",  # 2026-08-12
-        ["POST"],
-        git_pull.handle,
-        "git pull --no-edit（支持 ff_only / rebase，禁交互认证）",
-    ),
-    (
-        "/spcode/git-push",  # 2026-08-12
-        ["POST"],
-        git_push.handle,
-        "git push（无 upstream 时自动 -u 设置 upstream）",
-    ),
-    (
-        "/spcode/git-remote-set-url",  # 2026-08-12
-        ["POST"],
-        git_remote_set_url.handle,
-        "upsert git remote URL（存在则 set-url，不存在则 add）",
-    ),
-    (
-        "/spcode/git-remote-remove",  # 2026-08-16
-        ["POST"],
-        git_remote_remove.handle,
-        "删除已配置 git remote",
-    ),
-    (
         "/spcode/code-check",  # 2026-08-12
         ["POST"],
         code_check.handle,
@@ -101,10 +73,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
 HANDLERS: dict[str, Callable] = {
     "handle_get_codegraph_status": codegraph_status.handle,  # v2.14.x (2026-06-28)
     "handle_get_vivado_status": vivado_status.handle,  # PR-4 2026-07-23
-    "handle_post_git_pull": git_pull.handle,  # 2026-08-12
-    "handle_post_git_push": git_push.handle,  # 2026-08-12
-    "handle_post_git_remote_set_url": git_remote_set_url.handle,  # 2026-08-12
-    "handle_post_git_remote_remove": git_remote_remove.handle,  # 2026-08-16
     "handle_post_code_check": code_check.handle,  # 2026-08-12
     "handle_post_code_format": code_format.handle,  # 2026-08-12
 }
@@ -244,9 +212,5 @@ __all__ = [
     "code_format",  # 2026-08-12
     "codegraph_init",  # 2026-09-08
     "codegraph_status",  # v2.14.x (2026-06-28)
-    "git_pull",  # 2026-08-12
-    "git_push",  # 2026-08-12
-    "git_remote_remove",  # 2026-08-16
-    "git_remote_set_url",  # 2026-08-12
     "vivado_status",  # PR-4 2026-07-23
 ]

@@ -73,8 +73,6 @@ FILE_BINARY_MAX_BYTES: int = 50 * 1024 * 1024  # 50 MB
 # ``git status``、或带慢速 fsmonitor/filter 的仓库都可能跑超,超时结果
 # 会被折叠成笼统的 ``git_error``,用户误以为"仓库坏了"。45s 仍在可交互
 # 范围内,同时给"慢但合法"的操作留出余量。
-# 需要更长的端点各自显式覆盖:远端类走 _git_remote.REMOTE_TIMEOUT_SECONDS
-# (60s)。
 GIT_DEFAULT_TIMEOUT_SECONDS: float = 45.0
 
 
@@ -893,68 +891,3 @@ def _parse_tag_refs(raw: str) -> list[dict]:
             {"name": name, "sha": sha, "annotated": bool(peeled and peeled != obj)}
         )
     return tags
-
-
-# ── v2.22.0 conflict helpers ──────────────────────────────────────────
-
-
-async def _detect_conflict_operation(git_bin: str, directory: str) -> str | None:
-    """Detect which conflict operation is in progress.
-
-    Checks sentinel files/directories in the git directory:
-      rebase-merge/ or rebase-apply/ → "rebase"
-      MERGE_HEAD → "merge"
-      CHERRY_PICK_HEAD → "cherry_pick"
-      REVERT_HEAD → "revert"
-
-    Returns:
-        "merge" | "cherry_pick" | "revert" | "rebase" | None
-    """
-    result = await _run_git_async(
-        [git_bin, "-C", directory, "rev-parse", "--git-dir"],
-        encoding="utf-8",
-        timeout=5.0,
-    )
-    if not result.get("ok"):
-        return None
-    git_dir = Path(result["stdout"].strip())
-    if not git_dir.is_absolute():
-        git_dir = Path(directory) / git_dir
-
-    if (git_dir / "rebase-merge").is_dir() or (git_dir / "rebase-apply").is_dir():
-        return "rebase"
-    if (git_dir / "MERGE_HEAD").exists():
-        return "merge"
-    if (git_dir / "CHERRY_PICK_HEAD").exists():
-        return "cherry_pick"
-    if (git_dir / "REVERT_HEAD").exists():
-        return "revert"
-    return None
-
-
-# Unmerged XY status codes (X or Y is 'U', or both are 'A'/'D' combos)
-_UNMERGED_XY = frozenset({"UU", "AA", "DD", "AU", "UA", "DU", "UD"})
-
-
-async def _list_conflicted_files(git_bin: str, directory: str) -> list[dict]:
-    """List unmerged (conflicted) files with their porcelain XY status.
-
-    Returns:
-        [{"path": "src/main.py", "status": "UU"}, ...]
-    """
-    result = await _run_git_async(
-        [git_bin, "-C", directory, "status", "--porcelain"],
-        encoding="utf-8",
-        timeout=5.0,
-    )
-    if not result.get("ok"):
-        return []
-    conflicted = []
-    for line in result.get("stdout", "").splitlines():
-        if len(line) < 4:
-            continue
-        xy = line[:2]
-        if xy in _UNMERGED_XY:
-            path = line[3:]
-            conflicted.append({"path": path, "status": xy})
-    return conflicted

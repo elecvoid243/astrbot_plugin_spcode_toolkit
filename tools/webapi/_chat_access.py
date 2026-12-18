@@ -7,10 +7,6 @@ from .._path_safety import is_path_safe
 
 CHAT_FIELDS: dict[str, set[str]] = {
     "operation-progress": {"umo", "worktree"},
-    "git-pull": {"branch", "ff_only", "rebase", "remote", "umo", "worktree"},
-    "git-push": {"branch", "remote", "remote_branch", "umo", "worktree"},
-    "git-remote-set-url": {"remote", "umo", "url", "worktree"},
-    "git-remote-remove": {"remote", "umo", "worktree"},
     "code-check": {"fix", "linter", "path", "umo", "worktree"},
     "code-format": {"check", "path", "umo", "worktree"},
 }

@@ -282,13 +282,13 @@ class SPCodeToolkit(star.Star):
                     f"[git-diff] git 探测失败(returncode={_git_probe.returncode}, "
                     f"stderr={(_git_probe.stderr or '').strip()!r})"
                     " — Git 相关端点将不可用。"
-                    " 请安装 git 或在 AstrBot 全局配置中设置 git_path。"
+                    " 请安装 git 并确保 git 在 PATH 中。"
                 )
         except FileNotFoundError:
             logger.warning(
                 "[git-diff] git 未安装或不在 PATH 中"
                 " — Git 相关端点将不可用。"
-                " 请安装 git 或在 AstrBot 全局配置中设置 git_path。"
+                " 请安装 git 并确保 git 在 PATH 中。"
             )
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning(f"[git-diff] 启动期探测异常: {exc!s}")
