@@ -5,7 +5,6 @@ Spec: docs/superpowers/specs/2026-07-15-git-init-branch-revert-design.md §3.1
 
 import asyncio
 import subprocess
-from pathlib import Path
 
 from tools.webapi import git_init
 from tools.webapi._helpers import ReasonCode
@@ -184,18 +183,6 @@ def test_init_then_git_status_works(empty_dir):
         text=True,
     )
     assert result.returncode == 0
-
-
-def test_init_then_read_status_in_native_directory(empty_dir):
-    from tests import workspaces
-    from tools.webapi import git_status
-
-    plugin = _make_plugin()
-    _run(git_init.handle(plugin, body={"path": str(empty_dir)}))
-    workspaces.select("test:umo", str(empty_dir))
-    result = _run(git_status.handle(plugin, umo="test:umo"))
-    assert result["data"]["loaded"] is True
-    assert Path(result["data"]["directory"]) == empty_dir
 
 
 # ── v2.17.1: force 标志 ────────────────────────────────────

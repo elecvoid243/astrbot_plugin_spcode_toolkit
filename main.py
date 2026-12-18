@@ -76,11 +76,10 @@ from .tools.assistant_comments import (
 from .tools.security import check_is_admin
 from .tools.vivado import VivadoSubsystem, check_vivado_available
 from .tools.webapi import register_webapi_routes
-from .tools.webapi.git_diff import _GIT_DIFF_ENCODING
+from .tools._config import _GIT_DIFF_ENCODING
 
 _DEFAULT_CONFIG = {
     "es_path": "",  # Everything es.exe 路径（空值由 AstrBot 内置 external_tools 默认路径填充）
-    "git_path": "",  # git 可执行文件绝对路径;留空走系统 PATH
     "cppcheck_path": "",  # 兼容历史配置；cppcheck 固定由独立运行包提供
     "cppcheck_shortcircuit": "error",  # cppcheck 短路策略：error/warning/never（仅 auto 模式生效）
     "cppcheck_enable": [],  # cppcheck 启用的额外检查类目（空=只报 error）:warning/style/performance/portability
@@ -287,14 +286,14 @@ class SPCodeToolkit(star.Star):
                 logger.warning(
                     f"[git-diff] git 探测失败(returncode={_git_probe.returncode}, "
                     f"stderr={(_git_probe.stderr or '').strip()!r})"
-                    " — /spcode/git-diff 端点将不可用。"
-                    " 请安装 git 或在插件配置中设置 git_path。"
+                    " — Git 相关端点将不可用。"
+                    " 请安装 git 或在 AstrBot 全局配置中设置 git_path。"
                 )
         except FileNotFoundError:
             logger.warning(
                 "[git-diff] git 未安装或不在 PATH 中"
-                " — /spcode/git-diff 端点将不可用。"
-                " 请安装 git 或在插件配置中设置 git_path。"
+                " — Git 相关端点将不可用。"
+                " 请安装 git 或在 AstrBot 全局配置中设置 git_path。"
             )
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning(f"[git-diff] 启动期探测异常: {exc!s}")
@@ -329,9 +328,8 @@ class SPCodeToolkit(star.Star):
         return flat
 
     def _git_binary(self) -> str:
-        """解析 git 二进制路径(优先级: 配置 git_path > 默认 "git")。"""
-        raw = self._config.get("git_path") or "git"
-        return raw.strip() or "git"
+        """Return the system Git executable for remaining plugin Git operations."""
+        return "git"
 
     @filter.command_group("codegraph", alias={"cg"})
     def codegraph(self):

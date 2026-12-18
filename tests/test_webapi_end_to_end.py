@@ -42,10 +42,6 @@ def _make_minimal_plugin() -> MagicMock:
 # ``tests/test_git_log.py`` covers the full path with monkeypatched web.request.
 _SKIP_INLINE_HANDLERS = frozenset(
     {
-        "handle_get_git_log",  # PR-2 (2026-06-24)
-        "handle_get_git_show",  # v3.8 (2026-06-25)
-        "handle_get_git_file",  # spec B (2026-07-11) — uses web.request.query inline
-        "handle_get_git_file_diff",  # v2.30.0 (2026-10-06) — uses web.request.query inline
         "handle_post_btw",  # v2.20 (2026-07-17) — 需要 body 形参(_wrap 注入)
         # 2026-09-08: terminal 系列 handler 的 umo 是必填位置参数
         # (``handle_status(plugin, umo)``),无参 smoke 调用会 TypeError;
@@ -83,29 +79,48 @@ async def test_handler_callable_returns_dict(handler_name: str) -> None:
 
 
 def test_migrated_readonly_file_routes_are_absent() -> None:
-    """The core owns read-only workspace file routes after the migration."""
+    """The core owns read-only workspace file and Git routes after the migration."""
     routes = {entry[0] for entry in ROUTES}
-    assert not {
-        "/spcode/file-browser",
-        "/spcode/file-binary",
-        "/spcode/file-search",
-        "/spcode/file-name-search",
-    } & routes
+    assert (
+        not {
+            "/spcode/file-browser",
+            "/spcode/file-binary",
+            "/spcode/file-search",
+            "/spcode/file-name-search",
+            "/spcode/git-repo-check",
+            "/spcode/git-status",
+            "/spcode/git-diff",
+            "/spcode/git-diff/file",
+            "/spcode/git-diff/full",
+            "/spcode/git-log",
+            "/spcode/git-show",
+            "/spcode/git-branches",
+            "/spcode/git-remotes",
+            "/spcode/git-stats",
+            "/spcode/git-file",
+            "/spcode/git-file-diff",
+            "/spcode/git-file-export",
+        }
+        & routes
+    )
     assert not {
         "handle_get_file_browser",
         "handle_post_file_search",
         "handle_post_file_name_search",
+        "handle_get_git_repo_check",
+        "handle_get_git_status",
+        "handle_get_git_diff",
+        "handle_get_git_diff_file",
+        "handle_get_git_diff_full",
+        "handle_get_git_log",
+        "handle_get_git_show",
+        "handle_get_git_branches",
+        "handle_get_git_remotes",
+        "handle_get_git_stats",
+        "handle_get_git_file",
+        "handle_get_git_file_diff",
+        "handle_post_git_file_export",
     } & set(HANDLERS)
-
-
-def test_git_log_handler_excluded_from_smoke() -> None:
-    """Pin the exclusion (PR-2): git_log uses web.request.query inline."""
-    assert "handle_get_git_log" not in (set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS)
-
-
-def test_git_show_handler_excluded_from_smoke() -> None:
-    """Pin the exclusion (v3.8): git_show uses web.request.query inline."""
-    assert "handle_get_git_show" not in (set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS)
 
 
 def test_btw_handler_excluded_from_smoke() -> None:
@@ -119,13 +134,6 @@ def test_routes_table_covers_all_endpoints() -> None:
     assert routes == {
         "/spcode/host-file-write",
         "/spcode/host-file-manage",
-        "/spcode/git-diff",
-        "/spcode/git-diff/file",  # v2.32.0 渐进式加载(单文件按需 patch)
-        "/spcode/git-diff/full",  # v2.32.0 渐进式加载(提交对话框全量)
-        "/spcode/git-status",  # v2.13 (2026-06-24)
-        "/spcode/git-log",  # PR-2 (2026-06-24)
-        "/spcode/git-show",  # v3.8 (2026-06-25)
-        "/spcode/git-stats",  # v2.21 (2026-07-18)
         "/spcode/git-stage",  # PR-3 (2026-06-24)
         "/spcode/git-unstage",  # PR-4 (2026-06-24)
         "/spcode/git-commit",  # PR-5 (2026-06-24)
@@ -134,19 +142,14 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
         # ── v2.20 (2026-07-17) — POST /spcode/btw ──
         "/spcode/btw",  # v2.20 btw endpoint (顺便问问)
-        "/spcode/git-file",  # spec B (2026-07-11)
-        "/spcode/git-file-diff",  # v2.30.0 (2026-10-06) — 任意两版本单文件比较
-        "/spcode/git-file-export",  # v2.31.0 (2026-10-06) — 历史版本导出到临时文件
         "/spcode/docs",  # spec B (2026-07-11)
         # ── v2.17.0 (2026-07-15) PR-B ~ PR-G 新增 6 端点 ──
         "/spcode/git-init",  # v2.17.0 PR-B
-        "/spcode/git-branches",  # v2.17.0 PR-C GET
         "/spcode/git-branch-create",  # v2.17.0 PR-D
         "/spcode/git-branch-delete",  # v2.17.0 PR-E
         "/spcode/git-branch-switch",  # v2.17.0 PR-F
         "/spcode/git-revert",  # v2.17.0 PR-G
         "/spcode/git-reset",  # v2.27.0 (2026-09-09) 重置当前分支到指定 commit
-        "/spcode/git-repo-check",  # v2.18.0 (2026-07-16)
         "/spcode/file-write",  # 2026-07-17 (workspace file editor)
         "/spcode/file-rename",  # 2026-07-18 (workspace file editor)
         "/spcode/file-remove",  # 2026-07-18 (workspace file editor)
@@ -162,7 +165,6 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/git-pull",
         "/spcode/git-push",
         "/spcode/git-remote-set-url",
-        "/spcode/git-remotes",  # 2026-08-16 — 列出 remote (GET)
         "/spcode/git-remote-remove",  # 2026-08-16 — 删除 remote (POST)
         "/spcode/code-check",
         "/spcode/code-format",
@@ -188,12 +190,10 @@ def test_routes_table_covers_all_endpoints() -> None:
     }
     # Methods sanity:
     methods = [m for entry in ROUTES for m in entry[1]]
+    assert methods.count("GET") == 7
     assert (
-        methods.count("GET") == 19
-    )  # +git-diff/file +git-diff/full (渐进式加载,v2.32.0)
-    assert (
-        methods.count("POST") == 43
-    )  # +terminal 4 +codegraph-init +git-reset +git-tag-create +file-remove/restore +git-file-export
+        methods.count("POST") == 42
+    )  # +terminal 4 +codegraph-init +git-reset +git-tag-create +file-remove/restore
     assert methods.count("PATCH") == 1
     assert methods.count("DELETE") == 1
 
@@ -218,12 +218,6 @@ class TestV217NewEndpointsSmoke:
 
         assert git_init.handle is not None
         assert "/spcode/git-init" in self._route_paths()
-
-    def test_git_branches_route_registered(self) -> None:
-        from tools.webapi import git_branches
-
-        assert git_branches.handle is not None
-        assert "/spcode/git-branches" in self._route_paths()
 
     def test_git_branch_create_route_registered(self) -> None:
         from tools.webapi import git_branch_create
@@ -324,12 +318,6 @@ class TestGitRemotesEndpointsSmoke:
         from tools.webapi import ROUTES
 
         return {entry[0] for entry in ROUTES}
-
-    def test_git_remotes_route_registered(self) -> None:
-        from tools.webapi import git_remotes
-
-        assert git_remotes.handle is not None
-        assert "/spcode/git-remotes" in self._route_paths()
 
     def test_git_remote_remove_route_registered(self) -> None:
         from tools.webapi import git_remote_remove
@@ -501,7 +489,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 64
+    assert plugin.context.register_web_api.call_count == 51
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -519,7 +507,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 64
+    assert call_count == 51
 
 
 @pytest.mark.asyncio

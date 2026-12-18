@@ -160,12 +160,6 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | `codegraph_install_dir` | 字符串 | `""` | 优先检查的 codegraph 安装目录；不可用时依次查找 tc_memory standalone 和 AstrBot external_tools |
 | `codegraph_project` | 字符串 | `""` | codegraph daemon 默认操作的工程根目录，以 `--path` 参数传给 codegraph |
 
-### git_diff 配置
-
-| 字段 | 类型 | 默认 | 说明 |
-|------|------|------|------|
-| `git_path` | 字符串 | `""` | git 可执行文件绝对路径。留空时自动从 PATH 查找 `git`。影响所有 `/spcode/git-*` 端点 |
-
 ### `enabled_tools` 快捷组名
 
 `enabled_tools` 多选列表除独立工具外，还支持**快捷组名**（group alias）-- 勾选后系统一次性给 LLM 注入该组全部子工具，避免漏勾导致功能残缺：

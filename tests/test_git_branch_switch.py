@@ -352,45 +352,20 @@ def test_switch_ref_format_invalid(loaded_umo):
 # ── 集成 (3 cases) ──
 
 
-def test_switch_then_git_branch_shows_new(loaded_umo, existing_repo):
-    """切后 git-branches 应显示当前为新 branch。"""
-    from tools.webapi import git_branches
-
+def test_switch_reports_new_current_branch(loaded_umo, existing_repo):
+    """Switch responses expose the refreshed current branch and branch list."""
     plugin = _make_plugin()
-    # 切到 feature/x
-    _run(
+    result = _run(
         git_branch_switch.handle(
             plugin,
             umo=loaded_umo,
             body={"name": "feature/x"},
         )
     )
-    # 再查 branches
-    result = _run(git_branches.handle(plugin, umo=loaded_umo))
-    current_branch = next(b for b in result["data"]["branches"] if b["current"])
-    assert current_branch["name"] == "feature/x"
-
-
-def test_switch_then_etag_invalidates(loaded_umo, existing_repo):
-    """切换后 ETag 应该失效(下个 git-status / git-branches 请求会刷新)。"""
-    from tools.webapi import git_branches
-
-    plugin = _make_plugin()
-    # 触发一次(branches endpoint 算 ETag 用 _compute_git_etag 验证可用)
-    _run(git_branches.handle(plugin, umo=loaded_umo))
-    # 切分支
-    _run(
-        git_branch_switch.handle(
-            plugin,
-            umo=loaded_umo,
-            body={"name": "feature/x"},
-        )
-    )
-    # 再查一次(branches endpoint 算 ETag 用 _compute_git_etag,会捕捉 HEAD SHA 变化)
-    result_after = _run(git_branches.handle(plugin, umo=loaded_umo))
-    # 验证 current 真的变了
-    current_branch = next(b for b in result_after["data"]["branches"] if b["current"])
-    assert current_branch["name"] == "feature/x"
+    assert result["data"]["switched"] is True
+    assert result["data"]["current"] == "feature/x"
+    branches = {b["name"]: b for b in result["data"]["branches"]}
+    assert branches["feature/x"]["current"] is True
 
 
 def test_switch_round_trip(loaded_umo, existing_repo):

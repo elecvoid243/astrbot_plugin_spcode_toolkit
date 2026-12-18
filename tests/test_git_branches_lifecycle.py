@@ -14,7 +14,6 @@ from tools.webapi import (
     git_branch_create,
     git_branch_delete,
     git_branch_switch,
-    git_branches,
     git_commit,
     git_init,
     git_revert,
@@ -60,13 +59,14 @@ def test_init_to_revert_full_flow(tmp_path):
         # 把新仓库注册到 state
         workspaces.select(umo, str(repo))
 
-        # 2. branches(空仓库:for-each-ref 应空)
-        r = _run(git_branches.handle(plugin, umo=umo))
-        # 空仓库:无任何 commit,branches 列表为空
-        assert r["data"]["reason"] is None
-        assert r["data"]["branches"] == [] or all(
-            b.get("current") for b in r["data"]["branches"]
-        )
+        # 2. empty repository has no local branches yet
+        branches_before = subprocess.run(
+            ["git", "-C", str(repo), "branch", "--list"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert branches_before == ""
 
         # 3. shell: 写 README + commit (绕过 umo plumbing 走 git_commit handler)
         (repo / "README.md").write_text("# Lifecycle")
@@ -128,9 +128,13 @@ def test_init_to_revert_full_flow(tmp_path):
         )
         assert r["data"]["deleted"] is True, f"delete failed: {r}"
 
-        # 10. branches 验证
-        r = _run(git_branches.handle(plugin, umo=umo))
-        names = [b["name"] for b in r["data"]["branches"]]
+        # 10. verify remaining local branches
+        names = subprocess.run(
+            ["git", "-C", str(repo), "branch", "--format=%(refname:short)"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
         assert "main" in names
         assert "feature/x" not in names
     finally:

@@ -302,11 +302,8 @@ def test_delete_unmerged_with_force(loaded_umo, existing_repo):
 
 
 def test_delete_then_not_in_branches(loaded_umo, existing_repo):
-    """删后 git-branches 不再返回。"""
-    from tools.webapi import git_branches
-
+    """Deleted branches disappear from the refreshed branch list."""
     plugin = _make_plugin()
-    # 删除 feature/x
     delete_result = _run(
         git_branch_delete.handle(
             plugin,
@@ -315,9 +312,7 @@ def test_delete_then_not_in_branches(loaded_umo, existing_repo):
         )
     )
     assert delete_result["data"]["deleted"] is True
-    # 再查 branches
-    branch_result = _run(git_branches.handle(plugin, umo=loaded_umo))
-    names = [b["name"] for b in branch_result["data"]["branches"]]
+    names = [b["name"] for b in delete_result["data"]["branches"]]
     assert "feature/x" not in names
     assert "main" in names
 

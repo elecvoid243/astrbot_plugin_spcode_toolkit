@@ -28,7 +28,6 @@ from . import (
     git_branch_create,  # v2.17.0 (2026-07-16) — PR-D POST endpoint
     git_branch_delete,  # v2.17.0 (2026-07-16) — PR-E POST endpoint
     git_branch_switch,  # v2.17.0 (2026-07-16) — PR-F POST endpoint
-    git_branches,  # v2.17.0 (2026-07-16) — PR-C GET endpoint
     git_cherry_pick,  # v2.22.0 (2026-07-28)
     git_commit,
     git_commit_amend,  # 2026-08-13 — POST git-commit-amend
@@ -36,27 +35,17 @@ from . import (
     git_conflict_continue,  # v2.22.0 (2026-07-28)
     git_conflict_resolve,  # v2.22.0 (2026-07-28)
     git_conflict_status,  # v2.22.0 (2026-07-28)
-    git_diff,
-    git_file,  # spec B (2026-07-11): GET /spcode/git-file
-    git_file_diff,  # v2.30.0 (2026-10-06): GET /spcode/git-file-diff
-    git_file_export,  # v2.31.0 (2026-10-06): POST /spcode/git-file-export
     git_init,  # v2.17.0 (2026-07-16) - PR-B POST endpoint
-    git_log,
     git_merge,  # v2.22.0 (2026-07-28)
     git_pull,  # 2026-08-12 — POST git-pull
     git_push,  # 2026-08-12 — POST git-push
     git_remote_remove,  # 2026-08-16 — POST git-remote-remove
     git_remote_set_url,  # 2026-08-12 — POST git-remote-set-url
-    git_remotes,  # 2026-08-16 — GET git-remotes
-    git_repo_check,  # v2.18.0 (2026-07-16) - GET git 仓库探测
     git_reset,  # v2.27.0 (2026-09-09) — POST git-reset (SourceTree 式重置)
     git_revert,  # v2.17.0 (2026-07-16) - PR-G POST endpoint
-    git_show,
     git_squash,  # 2026-08-03 - POST git-squash (HEAD 锚定连续压缩)
     git_stage,
     git_stash,  # 2026-08-21 — GET/POST git-stash (stash 列表 + stash push -u)
-    git_stats,
-    git_status,
     git_tag_create,  # 2026-09-12 — POST git-tag-create(提交对话框打 tag)
     git_unstage,
     host_file_write,
@@ -101,42 +90,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "查询静默操作实时进度(供 dashboard 轮询)",
     ),
     (
-        "/spcode/git-diff",
-        ["GET"],
-        git_diff.handle,
-        "获取已加载项目的 git 变更元数据(分页,含状态/增减行数,不含 patch)",
-    ),
-    (
-        "/spcode/git-diff/file",  # v2.32.0 (2026-10-25) 渐进式加载
-        ["GET"],
-        git_diff.handle_file,
-        "按需获取单个变更文件的 git diff patch(≤256KB,scope 感知)",
-    ),
-    (
-        "/spcode/git-diff/full",  # v2.32.0 (2026-10-25) 提交对话框用
-        ["GET"],
-        git_diff.handle_full,
-        "获取完整 git diff patch(1MB 上限,提交对话框 AI commit message 用)",
-    ),
-    (
-        "/spcode/git-status",  # v2.13 (2026-06-24)
-        ["GET"],
-        git_status.handle,
-        "获取已加载项目的 git 工作区状态(branch/upstream/staged/unstaged/untracked)",
-    ),
-    (
-        "/spcode/git-log",
-        ["GET"],
-        git_log.handle,
-        "获取已加载项目的 git 历史(8 字段标准粒度)",
-    ),
-    (
-        "/spcode/git-branches",  # v2.17.0 (2026-07-16) — PR-C
-        ["GET"],
-        git_branches.handle,
-        "列出已加载项目的本地和远程分支",
-    ),
-    (
         "/spcode/git-branch-create",  # v2.17.0 (2026-07-16) — PR-D
         ["POST"],
         git_branch_create.handle,
@@ -171,24 +124,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         ["POST"],
         git_squash.handle,
         "git reset --soft <oldest>^ + commit (压缩 HEAD 起连续 N 条提交)",
-    ),
-    (
-        "/spcode/git-repo-check",  # v2.18.0 (2026-07-16)
-        ["GET"],
-        git_repo_check.handle,
-        "判断已加载项目是否为 git 仓库(解耦自 git-branches preflight 第 5 步)",
-    ),
-    (
-        "/spcode/git-show",  # v3.8 (2026-06-25)
-        ["GET"],
-        git_show.handle,
-        "查看给定 ref 修改的文件列表 (name-status + numstat)",
-    ),
-    (
-        "/spcode/git-stats",  # v2.21 (2026-07-18)
-        ["GET"],
-        git_stats.handle,
-        "获取已加载项目的变更统计(按日聚合 + 热点文件,供 stats 面板调用)",
     ),
     (
         "/spcode/git-init",  # v2.17.0 (2026-07-15)
@@ -255,24 +190,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         ["POST"],
         btw.handle,
         "一次性独立 LLM 请求(顺便问问): 复用当前会话历史(命中 prefix cache),不回写历史,无工具,纯文本输出",
-    ),
-    (
-        "/spcode/git-file",  # spec B (2026-07-11)
-        ["GET"],
-        git_file.handle,
-        "获取 ref 下某文件的完整内容(blob),供 dashboard 文档管理子页面",
-    ),
-    (
-        "/spcode/git-file-diff",  # v2.30.0 (2026-10-06) — 任意两版本单文件比较
-        ["GET"],
-        git_file_diff.handle,
-        "单文件任意两版本比较(from→to patch + from 侧全文,供历史面板叠加视图)",
-    ),
-    (
-        "/spcode/git-file-export",  # v2.31.0 (2026-10-06) — 历史版本导出到临时文件
-        ["POST"],
-        git_file_export.handle,
-        "把 <ref>:<path> 的 blob 导出到 data/temp/git-history/<sha7>/,返回绝对路径供打开",
     ),
     (
         "/spcode/docs",  # spec B (2026-07-11) — create / upsert
@@ -371,12 +288,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         "upsert git remote URL（存在则 set-url，不存在则 add）",
     ),
     (
-        "/spcode/git-remotes",  # 2026-08-16
-        ["GET"],
-        git_remotes.handle,
-        "列出已配置 git remote（name + url）",
-    ),
-    (
         "/spcode/git-remote-remove",  # 2026-08-16
         ["POST"],
         git_remote_remove.handle,
@@ -458,20 +369,12 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
 
 # 旧方法名 -> 新模块级 handler (for back-compat / introspection)
 HANDLERS: dict[str, Callable] = {
-    "handle_get_git_diff": git_diff.handle,
-    "handle_get_git_diff_file": git_diff.handle_file,  # v2.32.0 渐进式加载
-    "handle_get_git_diff_full": git_diff.handle_full,  # v2.32.0 渐进式加载
-    "handle_get_git_status": git_status.handle,  # v2.13 (2026-06-24)
-    "handle_get_git_branches": git_branches.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_branch_create": git_branch_create.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_branch_delete": git_branch_delete.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_branch_switch": git_branch_switch.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_revert": git_revert.handle,  # v2.17.0 (2026-07-16)
     "handle_post_git_reset": git_reset.handle,  # v2.27.0 (2026-09-09)
     "handle_post_git_squash": git_squash.handle,  # 2026-08-03
-    "handle_get_git_repo_check": git_repo_check.handle,  # v2.18.0 (2026-07-16)
-    "handle_get_git_log": git_log.handle,
-    "handle_get_git_show": git_show.handle,  # v3.8 (2026-06-25)
     "handle_post_file_discard_hunk": file_discard_hunk.handle,
     "handle_post_file_restore": file_restore.handle,
     "handle_post_git_stage": git_stage.handle,
@@ -482,9 +385,6 @@ HANDLERS: dict[str, Callable] = {
     "handle_post_git_init": git_init.handle,  # v2.17.0 (2026-07-15)
     "handle_get_codegraph_status": codegraph_status.handle,  # v2.14.x (2026-06-28)
     "handle_post_btw": btw.handle,  # v2.20 (2026-07-17)
-    "handle_get_git_file": git_file.handle,  # spec B (2026-07-11)
-    "handle_get_git_file_diff": git_file_diff.handle,  # v2.30.0 (2026-10-06)
-    "handle_post_git_file_export": git_file_export.handle,  # v2.31.0 (2026-10-06)
     "handle_post_docs": docs_crud.handle_post_docs,  # spec B (2026-07-11)
     "handle_patch_docs": docs_crud.handle_patch_docs,  # spec B (2026-07-11)
     "handle_delete_docs": docs_crud.handle_delete_docs,  # spec B (2026-07-11)
@@ -503,7 +403,6 @@ HANDLERS: dict[str, Callable] = {
     "handle_post_git_pull": git_pull.handle,  # 2026-08-12
     "handle_post_git_push": git_push.handle,  # 2026-08-12
     "handle_post_git_remote_set_url": git_remote_set_url.handle,  # 2026-08-12
-    "handle_get_git_remotes": git_remotes.handle,  # 2026-08-16
     "handle_post_git_remote_remove": git_remote_remove.handle,  # 2026-08-16
     "handle_get_git_stash": git_stash.handle_list,  # 2026-08-21
     "handle_post_git_stash": git_stash.handle_push,  # 2026-08-21
@@ -664,29 +563,18 @@ __all__ = [
     "git_branch_create",  # v2.17.0
     "git_branch_delete",  # v2.17.0
     "git_branch_switch",  # v2.17.0
-    "git_branches",  # v2.17.0
     "git_commit",
     "git_commit_amend",  # 2026-08-13
-    "git_diff",
-    "git_file",  # spec B (2026-07-11)
-    "git_file_diff",  # v2.30.0 (2026-10-06)
-    "git_file_export",  # v2.31.0 (2026-10-06)
     "git_init",  # v2.17.0
-    "git_log",
     "git_pull",  # 2026-08-12
     "git_push",  # 2026-08-12
     "git_remote_remove",  # 2026-08-16
     "git_remote_set_url",  # 2026-08-12
-    "git_remotes",  # 2026-08-16
-    "git_repo_check",  # v2.18.0
     "git_reset",  # v2.27.0
     "git_revert",  # v2.17.0
-    "git_show",
     "git_squash",  # 2026-08-03
     "git_stage",
     "git_stash",  # 2026-08-21
-    "git_stats",
-    "git_status",
     "git_tag_create",  # 2026-09-12
     "git_unstage",
     "terminal",  # 2026-09-01
