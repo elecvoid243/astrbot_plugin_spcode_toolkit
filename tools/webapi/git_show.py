@@ -22,7 +22,7 @@ from ._helpers import (
     _run_git_async,
     _run_git_async_bytes,
 )
-from .file_browser import (
+from ._file_preview import (
     _common_cache_headers,
     _get_if_none_match,
     _make_304_response,

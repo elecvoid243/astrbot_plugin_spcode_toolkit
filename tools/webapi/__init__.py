@@ -19,15 +19,11 @@ from . import (
     codegraph_set,  # 2026-08-06 静默切换 codegraph 项目 (POST /spcode/codegraph-set)
     codegraph_status,  # v2.14.x (2026-06-28)
     docs_crud,  # spec B (2026-07-11): POST/PATCH/DELETE /spcode/docs
-    file_binary,  # 2026-07-22: GET /spcode/file-binary(原始字节,供 BinaryPreview)
-    file_browser,
     file_discard_hunk,  # v2.16.0 (2026-07-06)
-    file_name_search,  # v2.15.0 (2026-07-02)
     file_remove,  # 2026-07-18: POST /spcode/file-remove(删除文件)
     file_remove_restore,  # 2026-09-14: POST /spcode/file-remove/restore(回收站恢复)
     file_rename,  # 2026-07-18: POST /spcode/file-rename(同目录重命名)
     file_restore,
-    file_search,  # v2.15.0 (2026-07-02)
     file_write,  # 2026-07-17: POST /spcode/file-write(通用文本覆写)
     git_branch_create,  # v2.17.0 (2026-07-16) — PR-D POST endpoint
     git_branch_delete,  # v2.17.0 (2026-07-16) — PR-E POST endpoint
@@ -229,30 +225,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         ["POST"],
         git_tag_create.handle,
         "创建轻量 tag（提交对话框顺带打 tag,rev 默认 HEAD）",
-    ),
-    (
-        "/spcode/file-browser",
-        ["GET"],
-        file_browser.handle,
-        "读取文件内容或列出单层目录",
-    ),
-    (
-        "/spcode/file-binary",  # 2026-07-22: 原始字节流(供 BinaryPreview)
-        ["GET"],
-        file_binary.handle,
-        "读取白名单文件(PDF/DOCX/XLSX/CSV/MD)的原始字节,支持 ?ref= 历史版本",
-    ),
-    (
-        "/spcode/file-search",  # v2.15.0 (2026-07-02)
-        ["POST"],
-        file_search.handle,
-        "在已加载项目(指定 worktree)内按内容搜索文件",
-    ),
-    (
-        "/spcode/file-name-search",  # v2.15.0 (2026-07-02)
-        ["POST"],
-        file_name_search.handle,
-        "在已加载项目(指定 worktree)内按文件名(basename)匹配文件",
     ),
     (
         "/spcode/file-restore",
@@ -500,10 +472,7 @@ HANDLERS: dict[str, Callable] = {
     "handle_get_git_repo_check": git_repo_check.handle,  # v2.18.0 (2026-07-16)
     "handle_get_git_log": git_log.handle,
     "handle_get_git_show": git_show.handle,  # v3.8 (2026-06-25)
-    "handle_get_file_browser": file_browser.handle,
     "handle_post_file_discard_hunk": file_discard_hunk.handle,
-    "handle_post_file_search": file_search.handle,  # v2.15.0 (2026-07-02)
-    "handle_post_file_name_search": file_name_search.handle,  # v2.15.0 (2026-07-02)
     "handle_post_file_restore": file_restore.handle,
     "handle_post_git_stage": git_stage.handle,
     "handle_post_git_unstage": git_unstage.handle,
@@ -687,14 +656,10 @@ __all__ = [
     "codegraph_init",  # 2026-09-08
     "codegraph_status",  # v2.14.x (2026-06-28)
     "docs_crud",  # spec B (2026-07-11)
-    "file_browser",
-    "file_binary",  # 2026-07-22: 原始字节流(供 BinaryPreview)
     "file_discard_hunk",  # v2.16.0 (2026-07-06)
-    "file_name_search",  # v2.15.0 (2026-07-02)
     "file_remove",  # 2026-07-18
     "file_rename",  # 2026-07-18
     "file_restore",
-    "file_search",  # v2.15.0 (2026-07-02)
     "file_write",  # 2026-07-17
     "git_branch_create",  # v2.17.0
     "git_branch_delete",  # v2.17.0

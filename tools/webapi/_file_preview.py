@@ -1,25 +1,18 @@
-# tools/webapi/file_browser.py
-"""GET /spcode/file-browser — 浏览/读取文件/目录/符号链接。
+"""Shared file-preview helpers for remaining SPCode operations.
 
-Spec: docs/superpowers/specs/2026-06-20-file-browser-endpoint-design.md
+The read-only file-browser HTTP endpoint moved to AstrBot core; assistant
+comments, host file writes and Git history views still share these helpers.
 """
 
 from __future__ import annotations
 
 import hashlib
-import logging
 import os
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from .._helpers import _decode_text_bytes, _detect_newline
 from ._helpers import _JSONResponseCompat
-
-if TYPE_CHECKING:
-    from main import SPCodeToolkit
-
-logger = logging.getLogger(__name__)
 
 # ── file-browser 端点常量(v3.2) ──
 # 单一真相源,handler 与测试共享;详情见
@@ -359,119 +352,3 @@ def _build_symlink_response(path: Path) -> dict:
         "target_exists": Path(target).exists(),
         "reason": None,
     }
-
-
-async def handle(
-    plugin: SPCodeToolkit,
-) -> dict:
-    """Read a file or directory through the authenticated extension boundary.
-
-    Args:
-        plugin: Registered spcode plugin instance. The host authenticates the
-            WebUI request before invoking this handler.
-
-    Returns:
-        A file-browser envelope. Query ``scope=host`` requires an absolute
-        ``path``, resolves the actual file or directory, reads current disk bytes,
-        and disables caching. This mode needs no loaded project and grants
-        no Agent tool permissions. Without it, legacy browsing is unchanged.
-    """
-    import astrbot.api.web as _aw
-
-    raw_path = _aw.request.query.get("path", "")
-    if _aw.request.query.get("scope") == "host":
-        path = Path(raw_path)
-        if not raw_path or not path.is_absolute():
-            return {
-                "status": "ok",
-                "data": _build_error_response(raw_path, "absolute_path_required"),
-            }
-        try:
-            path = path.resolve(strict=True)
-            file_st = path.stat()
-            if stat.S_ISDIR(file_st.st_mode):
-                data = _build_directory_response(path, parent_st=file_st)
-            elif not stat.S_ISREG(file_st.st_mode):
-                data = _build_error_response(path, "not_a_file")
-            else:
-                data = _build_file_response(path, file_st=file_st)
-        except (OSError, ValueError, RuntimeError) as exc:
-            reason = (
-                _classify_oserror(exc) if isinstance(exc, OSError) else "path_not_found"
-            )
-            data = _build_error_response(raw_path, reason)
-        return _JSONResponseCompat(
-            {"status": "ok", "data": data},
-            headers={"Cache-Control": "no-store"},
-        )
-    if not raw_path.strip():
-        return {"status": "ok", "data": _build_error_response("", "path_not_found")}
-    path = Path(raw_path)
-    if not path.is_absolute():
-        # The request guard has already verified containment and selected the checkout.
-        path = await _aw.request.require_chat_workspace() / path
-    # 不跟随 symlink 的路径校验(spec §7.2):broken symlink 时
-    # path.exists() 返回 False,所以**额外**用 path.is_symlink() 检查
-    if not path.exists() and not path.is_symlink():
-        return {
-            "status": "ok",
-            "data": _build_error_response(path, "path_not_found"),
-        }
-    # 分支调度(spec §7.3):
-    #   1. directory → _build_directory_response(+ Cache-Control)
-    #   2. file      → _build_file_response(+ ETag/304 路径)
-    #   3. symlink   → _build_symlink_response(无缓存)
-    #   4. else      → special_file (FIFO/socket/device,无缓存)
-    try:
-        # P2 perf (v3.4, 2026-06-21): 复用 ``_classify_entry`` 的 lstat 结果算 ETag。
-        # 旧实现: ``_classify_entry`` 调 1 次 ``os.stat`` + 后续 ``_compute_file_etag``
-        # 调 1 次 ``path.lstat()`` → 同一 path 共 2 次 syscall。
-        # 新实现: ``_classify_entry`` 返回 ``st`` → 后续 ``_compute_file_etag``
-        # 复用,共 1 次 syscall(directory / file 路径都适用)。
-        entry_type, path_st = _classify_entry(path)
-        if entry_type == "directory":
-            data = _build_directory_response(path, parent_st=path_st)
-            # 目录 mtime 作为 ETag(廉价;漏检 in-place 编辑,
-            # 接受 1 个 poll 周期延迟,同 git-diff ETag 策略)
-            dir_etag = data.get("etag")
-            # max-age=2 让 5-10s polling 期间大部分请求直接不发请求
-            # (浏览器命中本地缓存),2s 后再用 ETag revalidate
-            cache_headers = _common_cache_headers(dir_etag)
-            cache_headers["Cache-Control"] = "private, max-age=2, must-revalidate"
-            if dir_etag and _get_if_none_match() == dir_etag:
-                return _make_304_response(cache_headers)
-            return _JSONResponseCompat(
-                {"status": "ok", "data": data}, headers=cache_headers
-            )
-        elif entry_type == "file":
-            # P0 perf (v3.4, 2026-06-21): 先算 ETag → 检查 304 → 才 build。
-            # 旧顺序在 304 命中场景下白白走一次 read_text(最大 5MB IO),
-            # dashboard 5-10s 轮询时,所有缓存命中的请求都重复这个浪费。
-            # lstat 一次廉价,而 read_text 在 5MB 文件上 5-200ms。
-            # P2 perf (v3.4, 2026-06-21): 复用 ``_classify_entry`` 的 stat,
-            # 不再额外 ``path.lstat()``。
-            file_etag = _compute_file_etag(path, st=path_st)
-            cache_headers = _common_cache_headers(file_etag)
-            if file_etag and _get_if_none_match() == file_etag:
-                return _make_304_response(cache_headers)
-            # P2 perf (v3.4, 2026-06-21): 复用 classify_entry 的 stat,
-            # 避免 _build_file_response 再 lstat 2 次(path + mtime)。
-            data = _build_file_response(path, file_st=path_st)
-            return _JSONResponseCompat(
-                {"status": "ok", "data": data}, headers=cache_headers
-            )
-        elif entry_type == "symlink":
-            data = _build_symlink_response(path)
-        else:
-            data = _build_error_response(path, "special_file")
-    except (PermissionError, OSError) as exc:
-        logger.warning("file-browser: OSError on %s: %s", path, exc)
-        return {
-            "status": "ok",
-            "data": _build_error_response(path, _classify_oserror(exc)),
-        }
-    # symlink / special / 其他类型:不缓存(状态不稳定或语义不明确)
-    return {"status": "ok", "data": data}
-
-    # ── /spcode/file-restore 端点(POST,v3.5;v3.6 staged 支持) ────
-    # Spec: docs/superpowers/specs/2026-06-22-file-restore-endpoint-design.md

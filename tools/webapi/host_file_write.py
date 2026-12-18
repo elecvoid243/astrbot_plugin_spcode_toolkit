@@ -20,7 +20,7 @@ from .._helpers import (
     _detect_text_format,
     _encode_content,
 )
-from .file_browser import FILE_BROWSER_MAX_BYTES
+from ._file_preview import FILE_BROWSER_MAX_BYTES
 
 logger = logging.getLogger(__name__)
 

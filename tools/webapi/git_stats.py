@@ -16,7 +16,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .file_browser import (
+from ._file_preview import (
     _common_cache_headers,
     _get_if_none_match,
     _make_304_response,

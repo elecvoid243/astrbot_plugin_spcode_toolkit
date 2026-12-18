@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 from tools.assistant_comments import collect_assistant_comments
-from tools.webapi.file_browser import _build_file_response
+from tools.webapi._file_preview import _build_file_response
 
 
 def test_collects_only_standalone_comments_with_current_file_revision(tmp_path):

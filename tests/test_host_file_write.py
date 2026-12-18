@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tools.webapi import host_file_write
-from tools.webapi.file_browser import _build_file_response
+from tools.webapi._file_preview import _build_file_response
 
 
 @pytest.mark.asyncio

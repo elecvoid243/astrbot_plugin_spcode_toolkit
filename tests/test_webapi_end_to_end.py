@@ -36,18 +36,12 @@ def _make_minimal_plugin() -> MagicMock:
     return plugin
 
 
-# file_browser.handle reads ``path`` from ``web.request`` directly (legacy
-# pattern: it predates the ``_wrap`` adapter's kwargs injection).  Exercising
-# it requires a starlette/quart ``request`` contextvar; the dedicated
-# ``tests/test_file_browser.py`` already covers that path in isolation.
-#
 # git_log.handle reads ``n/ref/path/author/since/until`` from ``web.request.query``
 # directly (because _wrap only injects umo/worktree/...; query-string filters
 # like n=20&author=foo are handled inline).  The dedicated
 # ``tests/test_git_log.py`` covers the full path with monkeypatched web.request.
-_SKIP_FILE_BROWSER = frozenset(
+_SKIP_INLINE_HANDLERS = frozenset(
     {
-        "handle_get_file_browser",
         "handle_get_git_log",  # PR-2 (2026-06-24)
         "handle_get_git_show",  # v3.8 (2026-06-25)
         "handle_get_git_file",  # spec B (2026-07-11) — uses web.request.query inline
@@ -69,7 +63,7 @@ _SKIP_FILE_BROWSER = frozenset(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "handler_name",
-    sorted(set(HANDLERS.keys()) - _SKIP_FILE_BROWSER),
+    sorted(set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS),
 )
 async def test_handler_callable_returns_dict(handler_name: str) -> None:
     """Every handler in :data:`HANDLERS` can be awaited with a mock
@@ -88,25 +82,36 @@ async def test_handler_callable_returns_dict(handler_name: str) -> None:
     )
 
 
-def test_file_browser_handler_excluded_from_smoke() -> None:
-    """Pin the exclusion so we notice if a refactor enables plain calls."""
-    assert "handle_get_file_browser" not in (set(HANDLERS.keys()) - _SKIP_FILE_BROWSER)
+def test_migrated_readonly_file_routes_are_absent() -> None:
+    """The core owns read-only workspace file routes after the migration."""
+    routes = {entry[0] for entry in ROUTES}
+    assert not {
+        "/spcode/file-browser",
+        "/spcode/file-binary",
+        "/spcode/file-search",
+        "/spcode/file-name-search",
+    } & routes
+    assert not {
+        "handle_get_file_browser",
+        "handle_post_file_search",
+        "handle_post_file_name_search",
+    } & set(HANDLERS)
 
 
 def test_git_log_handler_excluded_from_smoke() -> None:
     """Pin the exclusion (PR-2): git_log uses web.request.query inline."""
-    assert "handle_get_git_log" not in (set(HANDLERS.keys()) - _SKIP_FILE_BROWSER)
+    assert "handle_get_git_log" not in (set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS)
 
 
 def test_git_show_handler_excluded_from_smoke() -> None:
     """Pin the exclusion (v3.8): git_show uses web.request.query inline."""
-    assert "handle_get_git_show" not in (set(HANDLERS.keys()) - _SKIP_FILE_BROWSER)
+    assert "handle_get_git_show" not in (set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS)
 
 
 def test_btw_handler_excluded_from_smoke() -> None:
     """v2.20: handle_post_btw 需要 body 形参,smoke parametrize 自动调
     handler(plugin) 无 body 会触发 TypeError (body is keyword-only)。"""
-    assert "handle_post_btw" not in (set(HANDLERS.keys()) - _SKIP_FILE_BROWSER)
+    assert "handle_post_btw" not in (set(HANDLERS.keys()) - _SKIP_INLINE_HANDLERS)
 
 
 def test_routes_table_covers_all_endpoints() -> None:
@@ -124,15 +129,11 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/git-stage",  # PR-3 (2026-06-24)
         "/spcode/git-unstage",  # PR-4 (2026-06-24)
         "/spcode/git-commit",  # PR-5 (2026-06-24)
-        "/spcode/file-browser",
-        "/spcode/file-binary",  # 2026-07-22 — 原始字节流(供 BinaryPreview)
         "/spcode/file-restore",
         "/spcode/file-discard-hunk",  # v2.16.0 (2026-07-06)
         "/spcode/codegraph-status",  # v2.14.x (2026-06-28)
         # ── v2.20 (2026-07-17) — POST /spcode/btw ──
         "/spcode/btw",  # v2.20 btw endpoint (顺便问问)
-        "/spcode/file-search",  # v2.15.0 (2026-07-02)
-        "/spcode/file-name-search",  # v2.15.0 (2026-07-02)
         "/spcode/git-file",  # spec B (2026-07-11)
         "/spcode/git-file-diff",  # v2.30.0 (2026-10-06) — 任意两版本单文件比较
         "/spcode/git-file-export",  # v2.31.0 (2026-10-06) — 历史版本导出到临时文件
@@ -188,10 +189,10 @@ def test_routes_table_covers_all_endpoints() -> None:
     # Methods sanity:
     methods = [m for entry in ROUTES for m in entry[1]]
     assert (
-        methods.count("GET") == 21
+        methods.count("GET") == 19
     )  # +git-diff/file +git-diff/full (渐进式加载,v2.32.0)
     assert (
-        methods.count("POST") == 45
+        methods.count("POST") == 43
     )  # +terminal 4 +codegraph-init +git-reset +git-tag-create +file-remove/restore +git-file-export
     assert methods.count("PATCH") == 1
     assert methods.count("DELETE") == 1
@@ -500,7 +501,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 68
+    assert plugin.context.register_web_api.call_count == 64
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -518,7 +519,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 68
+    assert call_count == 64
 
 
 @pytest.mark.asyncio

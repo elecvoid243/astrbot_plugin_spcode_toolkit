@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ._path_safety import is_path_safe
 from .webapi._helpers import _validate_repo_relative_file
-from .webapi.file_browser import _build_file_response
+from .webapi._file_preview import _build_file_response
 
 GUIDANCE_MARKER = "# Inline file review comments"
 GUIDANCE = f"""

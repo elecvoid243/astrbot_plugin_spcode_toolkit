@@ -65,29 +65,6 @@ CHAT_FIELDS: dict[str, set[str]] = {
     "git-commit": {"message", "umo", "worktree"},
     "git-commit-amend": {"message", "umo", "worktree"},
     "git-tag-create": {"rev", "tag", "umo", "worktree"},
-    "file-browser": {"etag", "path", "scope", "umo", "worktree"},
-    "file-binary": {"path", "scope", "ref", "umo", "worktree"},
-    "file-search": {
-        "case_sensitive",
-        "context_chars",
-        "glob_filter",
-        "max_results",
-        "path_filter",
-        "pattern",
-        "regex",
-        "umo",
-        "worktree",
-    },
-    "file-name-search": {
-        "case_sensitive",
-        "glob_filter",
-        "max_results",
-        "path_filter",
-        "pattern",
-        "regex",
-        "umo",
-        "worktree",
-    },
     "file-restore": {"file", "umo", "worktree"},
     "file-discard-hunk": {"file", "patch_text", "scope", "umo", "worktree"},
     "btw": {"umo", "prompt", "provider_id"},
@@ -180,8 +157,6 @@ async def authorize_chat_consumer(route: str, request: Any) -> None:
     if route in {"git-init", "git-repo-check"}:
         await request.require_chat_workspace(values.get("path"))
     if request.account.role == "admin" and route in {
-        "file-browser",
-        "file-binary",
         "host-file-write",
         "host-file-manage",
     }:
