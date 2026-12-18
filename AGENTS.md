@@ -194,7 +194,6 @@ astrbot_plugin_spcode_toolkit/
     ├── _guidance_text.py         # [内部] system_prompt 注入指引文本常量
     ├── _stats.py                 # [内部] 统计辅助
     │
-    ├── assistant_comments.py      # 源文件评论定位
     ├── codegraph/                # codegraph MCP + 命令管理子系统（PR-6 拆分）
     │   ├── __init__.py           #   CodegraphManager / bootstrap_mcp / shutdown_mcp / state
     │   ├── bootstrap.py          #   MCP server 启动 + 配置构造 (build_mcp_cfg)

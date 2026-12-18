@@ -21,7 +21,7 @@ import os
 
 from astrbot.api import logger, star
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.provider import LLMResponse, ProviderRequest
+from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import (  # noqa: F401  (re-export for test compat: tests/test_todo_list.py uses main_mod.StarTools)
     StarTools,
     register,
@@ -68,11 +68,6 @@ from .tools.function_tools.todo_base import _TodoToolBase
 from .tools.llm_inject import inject_guidance
 from .tools.operation_progress import begin as _progress_begin
 from .tools.operation_progress import finish as _progress_finish
-from .tools.assistant_comments import (
-    GUIDANCE as ASSISTANT_COMMENTS_GUIDANCE,
-    GUIDANCE_MARKER as ASSISTANT_COMMENTS_MARKER,
-    collect_assistant_comments,
-)
 from .tools.security import check_is_admin
 from .tools.vivado import VivadoSubsystem, check_vivado_available
 from .tools.webapi import register_webapi_routes
@@ -476,54 +471,24 @@ class SPCodeToolkit(star.Star):
         await shutdown_mcp(self)
 
     @filter.on_llm_request()
-    async def _review_guidance(
+    async def _codegraph_guidance(
         self, event: AstrMessageEvent, req: ProviderRequest
     ) -> None:
-        """Anchor review comments to the directory selected for this run.
+        """Inject project codegraph guidance for the active run workspace.
 
         Args:
             event: Current platform event with the host's immutable selection.
-            req: Model request receiving the review instructions.
+            req: Model request receiving the codegraph instructions.
         """
         from astrbot.core.workspace import RunWorkspace
 
         selected = getattr(event, "run_workspace", None)
         if not isinstance(selected, RunWorkspace):
             return
-        if callable(getattr(event, "stage_assistant_file_comments", None)):
-            event.set_extra("_spcode_assistant_comment_root", str(selected.cwd))
-            inject_guidance(req, ASSISTANT_COMMENTS_GUIDANCE, ASSISTANT_COMMENTS_MARKER)
         if self._config.get(
             "codegraph_enabled", True
         ) and _codegraph_state.get_active_project_path() == str(selected.cwd):
             inject_guidance(req, PROJECT_CODEGRAPH_GUIDANCE, PROJECT_GUIDANCE_MARKER)
-
-    @filter.on_llm_response()
-    async def _collect_assistant_file_comments(
-        self, event: AstrMessageEvent, response: LLMResponse | None
-    ) -> None:
-        """Attach verified source locations to the completed WebChat reply.
-
-        Args:
-            event: Current platform event with its request-time worktree.
-            response: Final model response, if the run produced one.
-        """
-        root = event.get_extra("_spcode_assistant_comment_root")
-        stage_comments = getattr(event, "stage_assistant_file_comments", None)
-        if (
-            not root
-            or not callable(stage_comments)
-            or response is None
-            or response.role != "assistant"
-        ):
-            return
-        if "::code-comment{" not in response.completion_text:
-            return
-        comments = await asyncio.to_thread(
-            collect_assistant_comments, response.completion_text, root
-        )
-        if comments:
-            stage_comments(comments)
 
     @filter.on_llm_request()
     async def _file_remove_inject_guidance(
