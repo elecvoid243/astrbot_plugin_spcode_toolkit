@@ -221,7 +221,7 @@ def _make_plugin() -> Any:
     """Build a minimal SPCodeToolkit instance for unit testing.
 
     Bypasses __init__ (which would require a real star.Context) and sets up
-    the bare attributes the git-diff handler will touch.
+    the bare attributes the plugin handlers will touch.
 
     """
     # 惰性导入避免模块级循环(与 test_git_diff.py 原 import 行为一致)

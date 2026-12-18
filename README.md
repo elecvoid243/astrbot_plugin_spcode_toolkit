@@ -79,6 +79,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | 插件的工作树管理和激活 | 从输入框上方的项目菜单或 Git 侧边栏管理同一套工作树。每个会话独立选择，子目录项目保留相对路径。 |
 | `/agentsmd init/update/load/unload` | 整组移除。手动编辑 `AGENTS.md`，AstrBot 自动加载适用的规范。 |
 | `agentsmd_enabled`、`agentsmd_max_chars`、`init_template`、`branch_state_inherit_enabled` | 已移除，旧值不再生效。工作目录、开发规范、分支继承和写权限均由 AstrBot 管理。 |
+| 插件提供的文件、文档、Git、终端与 btw 接口 | 已迁入 AstrBot 内核，由 `/api/v1/chat/*` 提供。插件只保留代码检查与格式化、codegraph、vivado 与操作进度；未启用插件时 ChatUI 隐藏代码检查与格式化按钮，其余工作台功能不受影响。 |
 
 加载目录不会自动初始化 CodeGraph。需要索引时请使用 `/codegraph init` 或 WebUI 中的 CodeGraph 管理页。
 本地工具将相对路径解析到本次运行的工作目录。切换工作树后，新任务使用新目录。若目录失效，请在本体恢复绑定或切回主工作区。
@@ -249,10 +250,9 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 **回收站恢复（双轨）**：删除走系统回收站（`send2trash`），可在 ChatUI 回合文件变更总结卡片点"撤销删除"复原：
 
-- **新核心**：dashboard 调内核路由 `POST /chat/file-changes/restore-removed` 完成复原。
-- **旧核心（回退路径）**：插件端点 `POST /spcode/file-remove/restore`（业务实现 `tools/file_remove_restore.py`、webapi `tools/webapi/file_remove_restore.py`）**保留**，行为不变。
+- **唯一恢复入口**：dashboard 调内核路由 `POST /chat/file-changes/restore-removed` 完成复原。
 
-> 两条恢复路径按核心版本二选一；插件端点作为旧核心回退路径长期保留，不会因新核心上线而删除。
+> 旧核心回退用的插件端点 `POST /spcode/file-remove/restore`（业务实现 `tools/file_remove_restore.py`、webapi `tools/webapi/file_remove_restore.py`）已随工作台后端迁入内核一并删除。
 
 ### astrbot_file_compare - 文件差异比较
 
@@ -372,39 +372,27 @@ MCP 启动与 `/codegraph init|uninit` 共用以下查找顺序：
 
 | 端点 | 方法 | 用途 | 关键参数 |
 |------|------|------|---------|
-| `/spcode/git-diff` | GET | 工作区 diff（ETag/304） | `umo`, `worktree?` |
-| `/spcode/git-status` | GET | 工作区状态（branch/upstream/staged/unstaged/untracked，ETag/304） | `umo`, `worktree?` |
-| `/spcode/git-log` | GET | git 历史（8 字段标准粒度，ETag/304），commits[].tags / resolved_ref | `umo`, `worktree?`, `n?`, `ref?`, `path?`, `author?`, `since?`, `until?`, `grep?` |
-| `/spcode/git-show` | GET | 某 ref 修改的文件列表（name-status+numstat），可选单文件 patch | `umo`, `worktree?`, `ref`(默认 `HEAD`), `max_files?`(≤2000), `path?` |
-| `/spcode/git-stats` | GET | 仓库变更统计（按日聚合 + 热点文件 topN + totals + 范围），供 Dashboard stats 面板 | `umo`, `worktree?`, `ref?`(默认 `HEAD`), `max_commits?`(≤2000), `top_files?`(≤100), `since?`, `until?` |
-| `/spcode/git-file` | GET | 给定 ref 下某文件的完整内容（blob，≤1MB，no-store） | `umo`, `worktree?`, `ref`(默认 `HEAD`), `path` |
-| `/spcode/git-file-diff` | GET | 单文件任意两版本比较（from→to patch + from 侧全文，ETag 内容寻址/immutable） | `umo`, `worktree?`, `from`, `to`, `path` |
-| `/spcode/git-file-export` | POST | 历史版本 blob 导出到 `data/plugin_data/astrbot_plugin_spcode_toolkit/temp/git-history/<account-hash>/<sha7>/`，返回绝对路径（供核心 open-file 打开；同目标覆盖） | body: `{path, ref, umo, worktree?}` |
-| `/spcode/git-branches` | GET | 列出 branch（local+remote）+current+default（ETag/304），响应含 tags 列表 | `umo`, `worktree?` |
-| `/spcode/git-branch-create` | POST | 从 HEAD/指定 start_point 创建 branch | body: `{name, start_point?, force?}` |
-| `/spcode/git-branch-delete` | POST | 删除 branch（`-d` 仅 merged，`-D` 含 unmerged；硬禁 current/main） | body: `{name, force?=false}` |
-| `/spcode/git-branch-switch` | POST | git switch `<name>`（支持 create/detach/force 跨字段） | body: `{name, create?=false, start_point?, force?=false, detach?=false}` |
-| `/spcode/git-revert` | POST | 创建回滚 commit（`--no-edit`，复用 `git_commit` env passthrough） | body: `{ref?="HEAD", no_edit?=true}` |
-| `/spcode/git-repo-check` | GET | 判断给定目录是否为 git 仓库（`git rev-parse --is-inside-work-tree`，独立 preflight） | `path` |
-| `/spcode/git-init` | POST | 在目录上 git init（**唯一**豁免 preflight；`force=true` 允许非空目录） | body: `{path, initial_branch?="main", bare?=false, force?=false}` |
-| `/spcode/git-stage` | POST | git add（指定文件 or all，互斥） | body: `{files:[…]}` \| `{all:true}` |
-| `/spcode/git-unstage` | POST | git reset HEAD（指定文件 or all，互斥） | body: `{files:[…]}` \| `{all:true}` |
-| `/spcode/git-commit` | POST | git commit（严格最小，仅 message） | body: `{message:"…"}` |
-| `/spcode/file-browser` | GET | 读取文件内容 / 列出单层目录 | `umo`, `path`, `worktree?`, `if_none_match?` |
-| `/spcode/file-binary` | GET | 读取白名单文件（PDF/DOCX/XLSX/CSV/MD）原始字节流，支持 `?ref=` 历史版本，no-store（供 Dashboard BinaryPreview） | `umo`, `path`, `ref?`(默认 `HEAD`), `worktree?` |
-| `/spcode/file-search` | POST | 项目内按内容搜索（python_ripgrep） | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo, worktree?}` |
-| `/spcode/file-name-search` | POST | 项目内按文件名（basename）匹配 | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo, worktree?}` |
-| `/spcode/file-restore` | POST | 恢复文件相对 index/HEAD 的改动（scope 自动检测） | body: `{file, umo, worktree?}` |
-| `/spcode/file-discard-hunk` | POST | 按 hunk 丢弃工作区改动（unified diff 文本入参，`git apply --reverse`） | body: `{file, patch_text, umo, worktree?}` |
-| `/spcode/file-write` | POST | 保存任意 repo 文本文件（不限扩展名；upsert：不存在则新建并自动建父目录，响应带 `created` 标志） | body: `{path, content, umo, worktree?}` |
-| `/spcode/file-rename` | POST | 同目录重命名任意 repo 文件（不限扩展名；`new_name` 须为纯文件名；目标已存在 `file_exists`，源缺失 `file_not_found`） | body: `{path, new_name, umo, worktree?}` |
-| `/spcode/file-remove` | POST | 删除任意 repo 文件（不限扩展名；仅文件，目录拒绝；源缺失 `file_not_found`） | body: `{path, umo, worktree?}` |
-| `/spcode/file-remove/restore` | POST | 从系统回收站恢复被 send2trash 删除的文件/目录（**旧核心回退路径**；新核心由内核 `POST /chat/file-changes/restore-removed` 接管） | body: `{path}` |
+| `/spcode/codegraph-set` | POST | 静默切换 codegraph 默认项目 | body: `{umo, directory}` |
+| `/spcode/codegraph-init` | POST | 静默初始化/更新 codegraph 索引 | body: `{umo, directory}` |
+| `/spcode/operation-progress` | GET | 查询静默操作实时进度（Dashboard 轮询） | `umo`, `worktree?` |
 | `/spcode/codegraph-status` | GET | codegraph MCP 运行状态 | - |
 | `/spcode/vivado-status` | GET | vivado MCP 运行状态快照（enabled / mcp_running / vivado_path / sessions / degraded） | `umo` |
-| `/spcode/docs` | POST | 创建 / 覆盖 docs 文件（upsert 到工作区） | body: `{umo, worktree?, path, content}` |
-| `/spcode/docs` | PATCH | 重命名 docs 文件（纯文件系统 mv） | body: `{umo, worktree?, path, new_path}` |
-| `/spcode/docs` | DELETE | 从工作区删除 docs 文件（unlink） | body: `{umo, worktree?, path}` |
+| `/spcode/code-check` | POST | 对 repo 内单文件执行 code_check（ruff/cppcheck/clang-format） | body: `{path, linter?, fix?, umo, worktree?}` |
+| `/spcode/code-format` | POST | 对 repo 内单文件执行 code_format（默认写回，check=true 预览） | body: `{path, check?, umo, worktree?}` |
+
+工作台后端（文件、文档、Git、终端、btw）已迁入 AstrBot 内核，插件不再注册这些路由。
+已迁入内核的旧入口与当前核心入口的对应关系：
+
+| 旧插件入口 | 当前核心入口 |
+|------|------|
+| `/spcode/file-browser`、`/spcode/file-binary`、`/spcode/file-search`、`/spcode/file-name-search` | `/api/v1/chat/file-browser`、`/api/v1/chat/file-binary`、`/api/v1/chat/file-search`、`/api/v1/chat/file-name-search` |
+| `/spcode/file-write`、`/spcode/file-rename`、`/spcode/file-remove` | `/api/v1/chat/file-write`、`/api/v1/chat/file-rename`、`/api/v1/chat/file-remove` |
+| `/spcode/host-file-write`、`/spcode/host-file-manage` | `/api/v1/chat/host-file-write`、`/api/v1/chat/host-file-manage` |
+| `/spcode/file-remove/restore` | `/api/v1/chat/file-changes/restore-removed` |
+| `/spcode/docs` | `/api/v1/chat/docs` |
+| `/spcode/git-*` | `/api/v1/chat/git-*` |
+| `/spcode/btw` | `/api/v1/chat/btw` |
+| `/spcode/terminal/*` | `/api/v1/chat/terminal/*` |
 
 **统一响应 envelope**：
 
@@ -420,12 +408,10 @@ MCP 启动与 `/codegraph init|uninit` 共用以下查找顺序：
 失败时 `success=false` + `reason=<ReasonCode 字符串>`，见 `AGENTS.md` 的 ReasonCode 集中表。
 
 **共享约束：**
-- 所有写端点（除 `git-init`）共享前置校验 `_git_endpoint_preflight`（核对本体工作目录、目录可用性和 Git 仓库）
-- `git-init` 是**唯一**完全豁免 preflight 的写端点（需在空目录/非空目录上 `git init`，走独立的 `_git_init_preflight`）
+- `code-format`（唯一的文件写入端点）与 `code-check` 共享前置校验 `_git_endpoint_preflight`（核对本体工作目录、目录可用性和 Git 仓库）
 - 文件路径必须经过 4 步防御 `_validate_repo_relative_file`：含 `..` / 绝对路径 / `.git/` 段 / symlink 越界 → `path_unsafe`
-- commit message 上限 8192 字符；空 / 超长 / 非 str → `invalid_message`
-- 单次请求文件数 ≤ 100
-- commit 失败按 stderr 关键字符串映射为 4 类：`hook_rejected` / `identity_not_set` / `nothing_to_commit` / `git_error`
+- `code-format` 的 `check=true` 为预览（dry-run），`check=false` 才写回
+- `code-check` 的 `linter` 仅接受 `auto` / `ruff` / `clang-format` / `cppcheck`，`fix=true` 仅对 Python 文件生效
 
 > 完整的请求/返回字段与 ReasonCode 前端消费文档见 `docs/api/` 与 `docs/webapi_endpoints_report.md`。
 
@@ -496,33 +482,18 @@ astrbot_plugin_spcode_toolkit/
     ├── file_compare.py           # [legacy 入口] 文件差异业务实现
     ├── file_remove.py            # [legacy 入口] 删除业务实现
     ├── todo_list.py              # [legacy 入口] v2.6+ stub，保留兼容
-    └── webapi/                   # Web API 层（79 条路由，每端点一文件）
+    └── webapi/                   # Web API 层（7 条路由，每端点一文件）
         ├── __init__.py           #   ROUTES 路由表 + HANDLERS 别名 + _wrap() 适配器 + register_webapi_routes()
-        ├── _helpers.py           #   ReasonCode / _make_envelope / _git_endpoint_preflight / _validate_repo_relative_file / _run_git_async / _JSONResponseCompat / _compute_git_etag / _compute_porcelain_diffs / _git_init_preflight
-        ├── git_diff.py           #   GET    /spcode/git-diff
-        ├── git_status.py         #   GET    /spcode/git-status          (v2.13)
-        ├── git_log.py            #   GET    /spcode/git-log             (v3.7)
-        ├── git_show.py           #   GET    /spcode/git-show            (v3.8)
-        ├── git_file.py           #   GET    /spcode/git-file            (spec B)
-        ├── git_file_diff.py      #   GET    /spcode/git-file-diff       (v2.30.0)
-        ├── git_file_export.py    #   POST   /spcode/git-file-export     (v2.31.0)
-        ├── git_branches.py       #   GET    /spcode/git-branches        (v2.17.0)
-        ├── git_repo_check.py     #   GET    /spcode/git-repo-check      (v2.18.0)
+        ├── _helpers.py           #   ReasonCode / _make_envelope / _git_endpoint_preflight / _validate_repo_relative_file / _run_git_async / _JSONResponseCompat
+        ├── _code_tools.py        #   code-check / code-format 共用的目标解析与执行封装
+        ├── _chat_access.py       #   Chat 消费者字段白名单（operation-progress / code-check / code-format）
+        ├── code_check.py         #   POST   /spcode/code-check
+        ├── code_format.py        #   POST   /spcode/code-format
         ├── codegraph_status.py   #   GET    /spcode/codegraph-status    (v2.14.x)
-        ├── file_browser.py       #   GET    /spcode/file-browser
-        ├── git_init.py           #   POST   /spcode/git-init            (v2.17.0, 唯一豁免 preflight)
-        ├── git_stage.py          #   POST   /spcode/git-stage           (v3.7)
-        ├── git_unstage.py        #   POST   /spcode/git-unstage         (v3.7)
-        ├── git_commit.py         #   POST   /spcode/git-commit          (v3.7)
-        ├── git_revert.py         #   POST   /spcode/git-revert          (v2.17.0)
-        ├── git_branch_create.py  #   POST   /spcode/git-branch-create   (v2.17.0)
-        ├── git_branch_delete.py  #   POST   /spcode/git-branch-delete   (v2.17.0)
-        ├── git_branch_switch.py  #   POST   /spcode/git-branch-switch   (v2.17.0)
-        ├── file_restore.py       #   POST   /spcode/file-restore
-        ├── file_discard_hunk.py  #   POST   /spcode/file-discard-hunk   (v2.16.0)
-        ├── file_search.py        #   POST   /spcode/file-search         (v2.15.0)
-        ├── file_name_search.py   #   POST   /spcode/file-name-search    (v2.15.0)
-        └── docs_crud.py          #   POST/PATCH/DELETE /spcode/docs     (spec B)
+        ├── codegraph_set.py      #   POST   /spcode/codegraph-set
+        ├── codegraph_init.py     #   POST   /spcode/codegraph-init
+        ├── operation_progress.py #   GET    /spcode/operation-progress
+        └── vivado_status.py      #   GET    /spcode/vivado-status       (v2.21, PR-4 2026-07-23, vivado MCP 状态)
 ```
 
 ### 架构分层
@@ -571,9 +542,9 @@ pytest tests/ --cov=tools           # 覆盖率
 
 ## Authenticated host file and directory reads
 
-`GET /spcode/file-browser?scope=host&path=<host-absolute-path>` is the explicit
-host-file reference contract. AstrBot exposes it through the existing
-`/api/v1/plugins/extensions/spcode/file-browser` authenticated WebUI boundary.
+`GET /api/v1/chat/file-browser?scope=host&path=<host-absolute-path>` is the explicit
+host-file reference contract. AstrBot core serves it on the authenticated WebUI
+boundary; the plugin no longer registers the `/spcode/file-browser` route.
 It does not require a project, worktree or Agent permission mode. It returns
 `status: ok` with the existing file-browser `data` shape: the resolved `path`,
 file metadata, `encoding`, `is_binary`, normalized source `content`, `reason`,
@@ -594,14 +565,14 @@ characters must be percent-encoded. File references currently preview read-only.
 
 ### Host binary preview bytes
 
-`GET /spcode/file-binary?scope=host&path=<host-absolute-path>` uses the same
-Dashboard-authenticated extension channel for manual current-disk previews.
+`GET /api/v1/chat/file-binary?scope=host&path=<host-absolute-path>` uses the same
+Dashboard-authenticated channel for manual current-disk previews. The plugin no
+longer registers the `/spcode/file-binary` route.
 Supply the authenticated session origin. `ref` and `worktree` are rejected with HTTP 400
 `invalid_param` to keep the host and Git contracts separate. Relative paths
 return HTTP 400 `absolute_path_required`. The target is resolved under host
-account permissions; only regular files are read. The existing `MIME_BY_EXT`
-whitelist (images, PDF, DOCX, XLSX, CSV, MD) and 50 MiB byte limit apply,
-including a bounded read if the file grows after the size check.
+account permissions; only regular files are read. The core extension/MIME
+whitelist (images, PDF, DOCX, XLSX, CSV, MD) and 50 MiB byte limit apply, including a bounded read if the file grows after the size check.
 
 Success returns raw bytes with the existing MIME and RFC 5987 Unicode filename
 headers, `Cache-Control: no-store`, and `X-File-Path` containing the resolved
@@ -620,9 +591,8 @@ navigation continues to use `file-browser`'s decoded text and 5 MiB limit.
 
 ### Manual host text saves
 
-`POST /spcode/host-file-write` is an authenticated WebUI extension, separate from
-Agent tools and the legacy project-relative `/spcode/file-write` upsert API.
-It accepts `{path: <absolute host path>, content: <text>, base_revision: <SHA256>}`.
+`POST /api/v1/chat/host-file-write` is an authenticated core endpoint, separate from
+Agent tools and the project-relative `/api/v1/chat/file-write` upsert API. It accepts `{path: <absolute host path>, content: <text>, base_revision: <SHA256>}`.
 The revision returned by `file-browser?scope=host` hashes the actual raw bytes
 read. Provide the current chat UMO. This action leaves Agent permissions unchanged. Nonempty
 `worktree` and `ref` are rejected; the target must already be a regular file.
@@ -645,9 +615,8 @@ Windows uses [ReplaceFileW](https://learn.microsoft.com/en-us/windows/win32/api/
 to preserve the original DACL and attributes; other platforms use `os.replace`
 with the original mode. A directory that disallows staging/replacement produces
 a save failure. These optimistic checks cannot lock arbitrary external writers
-out of the final check-to-replace interval. The old relative API and Git safety
+out of the final check-to-replace interval. The relative API and Git safety
 checks retain their original meaning and scope.
-
 
 ### 独立工具运行包（Windows x64）
 

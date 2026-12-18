@@ -41,69 +41,69 @@ pytest tests/
 pytest tests/ -v
 
 # 单个测试文件（按模块/子领域命名，与 tools/ 对应）
-pytest tests/test_codegraph_cmd.py
-pytest tests/test_codegraph_mcp.py
-pytest tests/test_codegraph_subsystem.py
-pytest tests/test_codegraph_status.py
+pytest tests/test_auth_guard_mcp.py
+pytest tests/test_code_check_api.py
+pytest tests/test_code_check_clang_format.py
+pytest tests/test_code_check_config_overrides.py
 pytest tests/test_code_crap.py
 pytest tests/test_code_crap_api.py
 pytest tests/test_code_format.py
+pytest tests/test_code_format_api.py
+pytest tests/test_code_tools_webapi_helpers.py
+pytest tests/test_codegraph_cmd.py
+pytest tests/test_codegraph_init_endpoint.py
+pytest tests/test_codegraph_launcher.py
+pytest tests/test_codegraph_mcp.py
+pytest tests/test_codegraph_set_endpoint.py
+pytest tests/test_codegraph_status.py
+pytest tests/test_codegraph_subsystem.py
 pytest tests/test_config_filter.py
-pytest tests/test_docs_crud.py
-pytest tests/test_file_browser.py
-pytest tests/test_file_discard_hunk.py
-pytest tests/test_file_name_search.py
+pytest tests/test_cppcheck_enable_config.py
+pytest tests/test_external_tools_defaults.py
 pytest tests/test_file_remove.py
+pytest tests/test_file_remove_core_shim.py
 pytest tests/test_file_remove_injection.py
-pytest tests/test_file_restore.py
-pytest tests/test_file_search.py
-pytest tests/test_git_branches.py
-pytest tests/test_git_branches_lifecycle.py
-pytest tests/test_git_branch_create.py
-pytest tests/test_git_branch_delete.py
-pytest tests/test_git_branch_switch.py
-pytest tests/test_git_commit.py
-pytest tests/test_git_diff.py
-pytest tests/test_git_diff_worktree.py
+pytest tests/test_file_remove_restore.py
+pytest tests/test_fs_guard_tools.py
 pytest tests/test_git_endpoint_preflight.py
-pytest tests/test_git_file.py
-pytest tests/test_git_init.py
-pytest tests/test_git_init_preflight.py
-pytest tests/test_git_log.py
-pytest tests/test_git_log_parsers.py
-pytest tests/test_git_log_smoke_e2e.py
-pytest tests/test_git_repo_check.py
-pytest tests/test_git_revert.py
-pytest tests/test_git_show.py
-pytest tests/test_git_stage.py
-pytest tests/test_git_status.py
-pytest tests/test_git_status_parsers.py
-pytest tests/test_git_unstage.py
-pytest tests/test_git_workflow_e2e.py
 pytest tests/test_guidance_text.py
 pytest tests/test_helpers.py
-pytest tests/test_helpers_commit_ref.py
 pytest tests/test_helpers_encoding.py
+pytest tests/test_install_tool_runtime.py
 pytest tests/test_llm_inject.py
+pytest tests/test_native_workspace.py
 pytest tests/test_no_window_kwargs.py
+pytest tests/test_operation_progress.py
+pytest tests/test_operation_progress_endpoint.py
 pytest tests/test_path_safety.py
 pytest tests/test_plugin_release.py
 pytest tests/test_reason_code.py
 pytest tests/test_reason_codes_spec_b.py
 pytest tests/test_run_git_async.py
+pytest tests/test_runtime_patches.py
 pytest tests/test_security_admin.py
 pytest tests/test_smoke_todo_refactor.py
 pytest tests/test_stats.py
+pytest tests/test_stdio_allowlist.py
 pytest tests/test_todo_guidance_inject.py
 pytest tests/test_todo_list.py
-pytest tests/test_todo_split_tools.py
+pytest tests/test_todo_manage.py
+pytest tests/test_todo_scope.py
+pytest tests/test_todo_ttl_cleanup.py
+pytest tests/test_tool_runtime.py
+pytest tests/test_tool_runtime_integration.py
 pytest tests/test_validate_repo_relative_file.py
-pytest tests/test_vivado_e2e.py  # PR-5 (2026-07-23)
-pytest tests/test_vivado_inject.py  # PR-5 (2026-07-23)
-pytest tests/test_vivado_status_endpoint.py  # PR-4 (2026-07-23)
+pytest tests/test_vivado_availability.py
+pytest tests/test_vivado_bootstrap.py
+pytest tests/test_vivado_cmd.py
+pytest tests/test_vivado_e2e.py
+pytest tests/test_vivado_inject.py
+pytest tests/test_vivado_launcher.py
+pytest tests/test_vivado_state.py
+pytest tests/test_vivado_status_endpoint.py
+pytest tests/test_vivado_subsystem.py
 pytest tests/test_webapi_end_to_end.py
 pytest tests/test_webapi_helpers_smoke.py
-
 # 单个测试用例（按函数名）
 pytest tests/test_file_remove.py::test_specific_function_name
 
@@ -233,47 +233,21 @@ astrbot_plugin_spcode_toolkit/
     ├── es_search.py              # [legacy 入口] es_search 业务实现
     ├── file_compare.py           # [legacy 入口] 文件差异业务实现
     ├── file_remove.py            # [legacy 入口] 删除业务实现
-    ├── file_remove_restore.py    # [业务实现] 回收站恢复(旧核心回退路径;新核心由 /chat/file-changes/restore-removed 接管)
     ├── todo_list.py              # [legacy 入口] v2.6+ stub，保留兼容
     │
-    └── webapi/                   # Web API 层（44 条路由记录 / 42 个唯一路径，每端点一文件）
+    └── webapi/                   # Web API 层（7 条路由记录 / 7 个唯一路径，每端点一文件）
         ├── __init__.py           #   ROUTES 路由表 + HANDLERS 别名 + _wrap() 适配器 + register_webapi_routes()
         ├── _helpers.py           #   ReasonCode / _make_envelope / _git_endpoint_preflight /
-        │                         #   _git_init_preflight / _validate_repo_relative_file /
-        │                         #   _run_git_async / _JSONResponseCompat /
-        │                         #   _compute_git_etag / _compute_porcelain_diffs
-        ├── git_diff.py           #   GET    /spcode/git-diff
-        ├── git_status.py         #   GET    /spcode/git-status          (v2.13)
-        ├── git_log.py            #   GET    /spcode/git-log             (v3.7)
-        ├── git_show.py           #   GET    /spcode/git-show            (v3.8)
-        ├── git_file.py           #   GET    /spcode/git-file            (spec B)
-        ├── git_file_diff.py      #   GET    /spcode/git-file-diff       (v2.30.0)
-        ├── git_file_export.py    #   POST   /spcode/git-file-export     (v2.31.0)
-        ├── git_branches.py       #   GET    /spcode/git-branches        (v2.17.0)
-        ├── git_repo_check.py     #   GET    /spcode/git-repo-check      (v2.18.0)
+        │                         #   _validate_repo_relative_file / _run_git_async / _JSONResponseCompat
+        ├── _code_tools.py        #   code-check / code-format 共用的目标解析与执行封装
+        ├── _chat_access.py       #   Chat 消费者字段白名单（operation-progress / code-check / code-format）
+        ├── code_check.py         #   POST   /spcode/code-check
+        ├── code_format.py        #   POST   /spcode/code-format
         ├── codegraph_status.py   #   GET    /spcode/codegraph-status    (v2.14.x)
-        ├── file_browser.py       #   GET    /spcode/file-browser
-        ├── git_init.py           #   POST   /spcode/git-init            (v2.17.0, 唯一豁免 preflight)
-        ├── git_stage.py          #   POST   /spcode/git-stage           (v3.7)
-        ├── git_unstage.py        #   POST   /spcode/git-unstage         (v3.7)
-        ├── git_commit.py         #   POST   /spcode/git-commit          (v3.7)
-        ├── git_revert.py         #   POST   /spcode/git-revert          (v2.17.0)
-        ├── git_branch_create.py  #   POST   /spcode/git-branch-create   (v2.17.0)
-        ├── git_branch_delete.py  #   POST   /spcode/git-branch-delete   (v2.17.0)
-        ├── git_branch_switch.py  #   POST   /spcode/git-branch-switch   (v2.17.0)
-        ├── file_restore.py       #   POST   /spcode/file-restore
-        ├── file_discard_hunk.py  #   POST   /spcode/file-discard-hunk   (v2.16.0)
-        ├── file_search.py        #   POST   /spcode/file-search         (v2.15.0)
-        ├── file_name_search.py   #   POST   /spcode/file-name-search    (v2.15.0)
-        ├── file_write.py         #   POST   /spcode/file-write          (2026-07-17, 通用文本保存 upsert)
-        ├── file_rename.py        #   POST   /spcode/file-rename         (2026-07-18, 同目录重命名)
-        ├── file_remove.py        #   POST   /spcode/file-remove         (2026-07-18, 删除文件)
-        ├── file_remove_restore.py#   POST   /spcode/file-remove/restore (2026-09-14, 旧核心回退路径)
-        ├── file_binary.py        #   GET    /spcode/file-binary         (2026-07-22, 原始字节流供 BinaryPreview)
-        ├── git_stats.py          #   GET    /spcode/git-stats           (v2.21, 2026-07-18, 变更统计面板)
-        ├── vivado_status.py      #   GET    /spcode/vivado-status       (v2.21, PR-4 2026-07-23, vivado MCP 状态)
-        ├── git_stash.py          #   GET/POST /spcode/git-stash + POST git-stash-pop/-drop (2026-08-21, 列表+文件明细 / push -u / pop / drop)
-        └── docs_crud.py          #   POST/PATCH/DELETE /spcode/docs     (spec B, 三方法复用一路径)
+        ├── codegraph_set.py      #   POST   /spcode/codegraph-set
+        ├── codegraph_init.py     #   POST   /spcode/codegraph-init
+        ├── operation_progress.py #   GET    /spcode/operation-progress
+        └── vivado_status.py      #   GET    /spcode/vivado-status       (v2.21, PR-4 2026-07-23, vivado MCP 状态)
 ```
 
 ### 架构分层
@@ -295,7 +269,6 @@ astrbot_plugin_spcode_toolkit/
 
 3. **Web API 层** `tools/webapi/`（v3.6+ 自 main.py 拆出）
    - 每个端点一个文件，handler 命名固定为 `async def handle(plugin, ...) -> dict`
-     （`docs_crud.py` 例外：一个文件承载 `handle_post_docs` / `handle_patch_docs` / `handle_delete_docs` 三个方法，复用同一 `/spcode/docs` 路径）
    - `__init__.py` 拥有 `ROUTES` 路由表 + `HANDLERS` 别名表 + `_wrap()` 适配器 + `register_webapi_routes()`
    - `main.py.initialize()` 调用一次 `register_webapi_routes(self)` 注册全部路由
    - `_wrap()` 通过 `inspect.signature(handler)` 自动注入 `umo` / `worktree` / `scope` / `path` / `if_none_match` / `body` 形参（handler 必须显式声明才注入；GET 从 query/header 取，POST/PATCH/DELETE 从 JSON body 取）
@@ -303,11 +276,10 @@ astrbot_plugin_spcode_toolkit/
      - `ReasonCode` - 集中所有 reason 码字面量（读/写端点统一引用）
      - `_make_envelope(**fields)` - 统一 envelope 工厂（success/reason/data/elapsed_ms）
      - `_git_endpoint_preflight(plugin, *, umo, worktree_param)` - 前置校验（核对本体工作目录、目录可用性和 Git 仓库）
-     - `_git_init_preflight(...)` - `git-init` 专用 preflight（唯一豁免 `_git_endpoint_preflight` 的写端点）
      - `_validate_repo_relative_file(path, repo_root)` - 4 步路径防御
      - `_run_git_async(..., input_text=None, env=None)` - 异步子进程（支持 stdin / env 覆盖）
      - `_JSONResponseCompat` - 同时是 Response + dict-like，兼容 framework + 测试
-     - `_compute_git_etag` / `_compute_porcelain_diffs` - 只读端点弱 ETag（3 路 porcelain 探测，解决 staleness），供 git-diff / git-status / git-log / git-show / git-branches 共享
+   - **Chat 消费者白名单**（`tools/webapi/_chat_access.py`）：只有 `operation-progress` / `code-check` / `code-format` 三个未迁移端点可被 Chat 调用，允许字段由 `CHAT_FIELDS` 限定
    - **新增 webapi 端点流程**：`tools/webapi/<name>.py` 写 `handle()` -> 在 `ROUTES` 添加 `(route, methods, handler, desc)` -> 在 `HANDLERS` 添加别名 -> `tests/test_webapi_end_to_end.py` 更新 routes/handlers 计数断言 -> `tests/test_<name>.py` 单元测试
 
 4. **测试层** `tests/`（75+ 文件）
@@ -337,14 +309,12 @@ AstrBot 主仓库（`all` 分支）已内置 `astrbot_file_remove` 工具（`loc
   `get_builtin_tool_class("astrbot_file_remove") is not None` 判定核心是否已提供；旧核心无该
   registry（`ImportError`）一律视为“未提供”。为真则从 `tools_to_register` 过滤 `FileRemoveTool`，
   日志 `[file_remove] 核心已提供内置 astrbot_file_remove，插件让位`。
-- **旧核心回退路径（保留）**：`tools/file_remove_restore.py`、`tools/webapi/file_remove_restore.py`、
-  路由 `POST /spcode/file-remove/restore`、`tests/test_file_remove_restore.py`、
-  `_file_remove_inject_guidance` 钩子与 `FILE_REMOVE_GUIDANCE*` 常量。旧核心由这些路径承担删除+恢复，
-  新核心的恢复由内核 `POST /chat/file-changes/restore-removed` 接管（两条路径按核心版本二选一）。
+- **删除恢复入口已下线**：旧核心回退用的 `tools/file_remove_restore.py`、
+  `tools/webapi/file_remove_restore.py` 与路由 `POST /spcode/file-remove/restore` 已随工作台后端
+  迁入内核一并删除，删除恢复统一由内核 `POST /chat/file-changes/restore-removed` 承担。
 - **配置兼容**：`_conf_schema.json` 的 `file_remove_blacklist` 仅加 deprecated 标注，**字段名不变**
   （须知第 9 条：不改字段名以免破坏既有用户配置）；新核心用户改用
-  `provider_settings.file_remove_blacklist`。
-
+  `provider_settings.file_remove_blacklist`。该字段仍被 `tools/codegraph/manager.py` 读取。
 ## 代码风格指南
 
 ### 导入 (Imports)
@@ -453,48 +423,31 @@ AstrBot 主仓库（`all` 分支）已内置 `astrbot_file_remove` 工具（`loc
 
 ## Web API 端点（供 Dashboard 消费）
 
-Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initialize()` 中注册，挂载前缀 `/spcode`。当前共 **79 条路由记录**（77 个唯一路径，`/spcode/docs` 一路径复用 POST/PATCH/DELETE 三方法）：
+Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initialize()` 中注册，挂载前缀 `/spcode`。
+工作台后端（文件、文档、Git、终端、btw）已迁入 AstrBot 内核，插件不再注册这些路由；
+当前共 **7 条路由记录**（7 个唯一路径）：
 
 | 端点 | 方法 | 用途 | 关键参数 |
 |------|------|------|---------|
-| `/spcode/git-diff` | GET | 工作区 diff（ETag/304） | `umo`, `worktree?` |
-| `/spcode/git-status` | GET | 工作区状态（branch/upstream/staged/unstaged/untracked，ETag/304） | `umo`, `worktree?` |
-| `/spcode/git-log` | GET | git 历史（8 字段标准粒度，ETag/304），commits[].tags / resolved_ref | `umo`, `worktree?`, `n?`, `ref?`, `path?`, `author?`, `since?`, `until?`, `grep?` |
-| `/spcode/git-show` | GET | 某 ref 修改的文件列表（name-status+numstat），可选单文件 patch | `umo`, `worktree?`, `ref`(默认 `HEAD`), `max_files?`(≤2000), `path?` |
-| `/spcode/git-stats` | GET | 仓库变更统计（按日聚合 + 热点文件 topN + totals + 范围），供 Dashboard stats 面板 | `umo`, `worktree?`, `ref?`(默认 `HEAD`), `max_commits?`(≤2000), `top_files?`(≤100), `since?`, `until?` |
-| `/spcode/git-file` | GET | 给定 ref 下某文件的完整内容（blob，≤1MB，no-store） | `umo`, `worktree?`, `ref`(默认 `HEAD`), `path` |
-| `/spcode/git-file-diff` | GET | 单文件任意两版本比较（from→to patch + from 侧全文，ETag 内容寻址/immutable） | `umo`, `worktree?`, `from`, `to`, `path` |
-| `/spcode/git-file-export` | POST | 历史版本 blob 导出到 `data/plugin_data/astrbot_plugin_spcode_toolkit/temp/git-history/<sha7>/`，返回绝对路径（供核心 open-file 打开；同目标覆盖） | body: `{path, ref, umo, worktree?}` |
-| `/spcode/git-branches` | GET | 列出 branch（local+remote）+current+default（ETag/304），响应含 tags | `umo`, `worktree?` |
-| `/spcode/git-branch-create` | POST | 从 HEAD/指定 start_point 创建 branch | body: `{name, start_point?, force?}` |
-| `/spcode/git-branch-delete` | POST | 删除 branch（`-d` 仅 merged，`-D` 含 unmerged；硬禁 current/main） | body: `{name, force?=false}` |
-| `/spcode/git-branch-switch` | POST | git switch `<name>`（支持 create/detach/force 跨字段） | body: `{name, create?=false, start_point?, force?=false, detach?=false}` |
-| `/spcode/git-revert` | POST | 创建回滚 commit（`--no-edit`，复用 `git_commit` env passthrough） | body: `{ref?="HEAD", no_edit?=true}` |
-| `/spcode/git-repo-check` | GET | 判断给定目录是否为 git 仓库（`git rev-parse --is-inside-work-tree`，独立 preflight，不走 umo 解析链） | `path` |
-| `/spcode/git-init` | POST | 在目录上 git init（**唯一**豁免 `_git_endpoint_preflight`，走 `_git_init_preflight`；`force=true` 允许非空目录） | body: `{path, initial_branch?="main", bare?=false, force?=false}` |
-| `/spcode/git-stage` | POST | git add（指定文件 or all，互斥） | body: `{files:[…]}` \| `{all:true}` |
-| `/spcode/git-unstage` | POST | git reset HEAD（指定文件 or all，互斥） | body: `{files:[…]}` \| `{all:true}` |
-| `/spcode/git-commit` | POST | git commit（严格最小，仅 message） | body: `{message:"…"}` |
-| `/spcode/file-browser` | GET | 读取文件内容 / 列出单层目录 | `umo`, `path`, `worktree?`, `if_none_match?` |
-| `/spcode/file-binary` | GET | 读取白名单文件（PDF/DOCX/XLSX/CSV/MD）原始字节流，支持 `?ref=` 历史版本，no-store（供 Dashboard BinaryPreview） | `umo`, `path`, `ref?`(默认 `HEAD`), `worktree?` |
-| `/spcode/file-search` | POST | 项目内按内容搜索（python_ripgrep） | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo, worktree?}` |
-| `/spcode/file-name-search` | POST | 项目内按文件名（basename）匹配 | body: `{pattern, case_sensitive?, regex?, max_results?, path_filter?, glob_filter?, umo, worktree?}` |
-| `/spcode/file-restore` | POST | 恢复文件相对 index/HEAD 的改动（scope 自动检测） | body: `{file, umo, worktree?}` |
-| `/spcode/file-discard-hunk` | POST | 按 hunk 丢弃工作区改动（unified diff 文本入参，`git apply --reverse`） | body: `{file, patch_text, umo, worktree?}` |
+| `/spcode/codegraph-set` | POST | 静默切换 codegraph 默认项目 | body: `{umo, directory}` |
+| `/spcode/codegraph-init` | POST | 静默初始化/更新 codegraph 索引 | body: `{umo, directory}` |
+| `/spcode/operation-progress` | GET | 查询静默操作实时进度（Dashboard 轮询） | `umo`, `worktree?` |
 | `/spcode/codegraph-status` | GET | codegraph MCP 运行状态 | - |
-| `/spcode/vivado-status` | GET | vivado MCP 运行状态快照 (PR-4 2026-07-23) | `umo` |
-| `/spcode/file-write` | POST | 保存任意 repo 文本文件（不限扩展名；upsert：不存在则新建并自动建父目录，响应带 `created` 标志；目标是目录时 `file_not_found`） | body: `{path, content, umo, worktree?}` |
-| `/spcode/file-rename` | POST | 同目录重命名任意 repo 文件（不限扩展名；`new_name` 须为纯文件名；目标已存在 `file_exists`，源缺失 `file_not_found`） | body: `{path, new_name, umo, worktree?}` |
-| `/spcode/file-remove` | POST | 删除任意 repo 文件（不限扩展名；仅文件，目录拒绝 `git_error`；源缺失 `file_not_found`） | body: `{path, umo, worktree?}` |
-| `/spcode/docs` | POST | 创建 / 覆盖 docs 文件（upsert 到工作区） | body: `{umo, worktree?, path, content}` |
-| `/spcode/docs` | PATCH | 重命名 docs 文件（纯文件系统 mv） | body: `{umo, worktree?, path, new_path}` |
-| `/spcode/docs` | DELETE | 从工作区删除 docs 文件（unlink） | body: `{umo, worktree?, path}` |
-| `/spcode/git-merge` | POST | 合并分支/tag/SHA 到当前 HEAD（v2.22.0） | body: `{source, message?, no_ff?, ff_only?, squash?, umo, worktree?}` |
-| `/spcode/git-cherry-pick` | POST | 拣选单 commit 到当前 HEAD（v2.22.0） | body: `{ref, mainline?, umo, worktree?}` |
-| `/spcode/git-conflict-status` | GET | 查询冲突状态 + hunk 详情 + 三路原文（v2.22.0） | `umo`, `worktree?` |
-| `/spcode/git-conflict-resolve` | POST | 解决冲突文件（按 hunk / 整文件 / custom）（v2.22.0） | body: `{file?, all?, hunks?, resolution?, content?, umo, worktree?}` |
-| `/spcode/git-conflict-continue` | POST | 冲突解决后继续完成操作（v2.22.0） | body: `{message?, umo, worktree?}` |
-| `/spcode/git-conflict-abort` | POST | 中止当前 merge/cherry-pick/revert（v2.22.0） | body: `{umo, worktree?}` |
+| `/spcode/vivado-status` | GET | vivado MCP 运行状态快照 | - |
+| `/spcode/code-check` | POST | 对 repo 内单文件执行 code_check（ruff/cppcheck/clang-format） | body: `{path, linter?, fix?, umo, worktree?}` |
+| `/spcode/code-format` | POST | 对 repo 内单文件执行 code_format（默认写回，check=true 预览） | body: `{path, check?, umo, worktree?}` |
+
+已迁入内核的旧入口不再由插件注册，对应关系（与主仓库 `docs/zh/use/webui.md` 的「工作台接口入口迁移」一致）：
+
+| 旧插件入口 | 当前核心入口 |
+|------|------|
+| `/spcode/file-browser`、`/spcode/file-binary`、`/spcode/file-search`、`/spcode/file-name-search` | `/api/v1/chat/file-browser`、`/api/v1/chat/file-binary`、`/api/v1/chat/file-search`、`/api/v1/chat/file-name-search` |
+| `/spcode/file-write`、`/spcode/file-rename`、`/spcode/file-remove` | `/api/v1/chat/file-write`、`/api/v1/chat/file-rename`、`/api/v1/chat/file-remove` |
+| `/spcode/file-remove/restore` | `/api/v1/chat/file-changes/restore-removed` |
+| `/spcode/docs` | `/api/v1/chat/docs` |
+| `/spcode/git-*` | `/api/v1/chat/git-*` |
+| `/spcode/btw` | `/api/v1/chat/btw` |
+| `/spcode/terminal/*` | `/api/v1/chat/terminal/*` |
 
 > 完整的请求/返回字段与 ReasonCode 前端消费文档见 `docs/api/` 与 `docs/webapi_endpoints_report.md`。
 
@@ -538,48 +491,32 @@ Web 路由由 `tools/webapi/register_webapi_routes(plugin)` 在 `main.py.initial
 
 ### 写端点共享约束
 
-**git-stage / git-unstage / git-commit / file-restore / file-discard-hunk / git-revert / git-branch-***：
-- 除 `git-init` 外全部共享 前置校验 `_git_endpoint_preflight`
-- 单次请求文件数 ≤ 100
+**code-format（唯一的文件写入端点）**：
+- 共享前置校验 `_git_endpoint_preflight`（核对本体工作目录、目录可用性和 Git 仓库）
 - 文件路径必须经过 4 步防御（`_validate_repo_relative_file`）：含 `..` / 绝对路径 / `.git/` 段 / symlink 越界 -> `path_unsafe` 直接拒绝
-- commit message 上限 8192 字符；空 / 超长 / 非 str -> `invalid_message`
-- commit 失败按 stderr 关键字符串映射为 4 类：`hook_rejected` / `identity_not_set` / `nothing_to_commit` / `git_error`
-- 名称校验复用 `tools._helpers._is_valid_ref_name`
-- body 校验统一 `invalid_body` / `invalid_param` / `invalid_branch`（git-ref-name 非法）
+- `check=true` 为预览（dry-run，只返回 diff），`check=false` 才写回
+- body 校验统一 `invalid_body` / `invalid_param`
 
-**git-init（v2.17.0, PR-B）**：
-- **唯一**完全豁免 `_git_endpoint_preflight` 的写端点，走独立的 `_git_init_preflight`
-- `already_a_git_repo` 是 hard-ban，`force` 不绕过
-- v2.17.1 `force=true` 跳过 `directory_not_empty` 检查，允许在非空目录 init git 仓库
-
-**git-repo-check（v2.18.0）**：
-- 只读端点，直接接受 `path` 参数（与 `file-browser` / `git-init` 一致），不经过 `_git_endpoint_preflight` 的 umo 解析链
-- 判断依据：`git rev-parse --is-inside-work-tree`
+**code-check（只读端点）**：
+- 共享同一套 preflight 与路径防御
+- `linter` 仅接受 `auto` / `ruff` / `clang-format` / `cppcheck`
+- `fix=true` 表示 `ruff check --fix`，仅 Python 文件有效
 
 ### 关键不变量
 
-- **file-discard-hunk**：`diff --git` 头中 `b/` 路径必须 = body `file` 字段，否则 `patch_file_mismatch`
-- **file-discard-hunk**：`patch` 必须只含 1 个 `diff --git` 段，否则 `multi_file_patch`
-- **git-branch-delete**：硬禁删 current branch（`force=true` 仅影响 `-d` vs `-D`，不绕过 `branch_is_current` 检查）
-- **git-branch-switch**：跨字段互斥：`create` + `detach` 互斥，`start_point` 仅 `create=true` 时合法，`force` 仅 `create=false` 时附加 `-f` 旗标
-
+- **code-check / code-format**：路径必须落在本人会话解析出的工作区内，越界一律 `path_unsafe`
+- **code-format**：`check=true` 永不写盘，必须由用户确认后再以 `check=false` 写回
+- **codegraph-set / codegraph-init**：同一 `umo` 同时只允许一个静默操作，进行中返回 `operation_in_progress`
 ### 相关测试
 
-- `tests/test_git_diff_worktree.py` - 工作树请求作用域
-- `tests/test_git_log.py` - `git-log` endpoint 单元测试（23 cases）
-- `tests/test_git_stage.py` - `git-stage` endpoint 单元测试（15 cases）
-- `tests/test_git_unstage.py` - `git-unstage` endpoint 单元测试（15 cases）
-- `tests/test_git_commit.py` - `git-commit` endpoint 单元测试（15 cases）
-- `tests/test_git_init*.py` - git-init 路径测试（空目录、已有 .git、path 不存在等）
-- `tests/test_git_branches.py` - git-branches 单元测试（12 cases）
-- `tests/test_git_branch_create.py` / `_delete.py` / `_switch.py` - PR-D/E/F
-- `tests/test_git_revert.py` - git-revert 单元测试（18 cases）
-- `tests/test_git_branches_lifecycle.py` - E2E lifecycle（init->commit->branch->switch->revert->delete）
-- `tests/test_git_repo_check.py` - git-repo-check 单元测试
-- `tests/test_file_discard_hunk.py` - file-discard-hunk 单元测试（~30 cases）
+- `tests/test_code_check_api.py` - code-check 端点单元测试
+- `tests/test_code_format_api.py` - code-format 端点单元测试
+- `tests/test_code_tools_webapi_helpers.py` - 两个端点共用的目标解析封装
+- `tests/test_operation_progress_endpoint.py` - operation-progress 端点单元测试
+- `tests/test_codegraph_status.py` / `test_codegraph_set_endpoint.py` / `test_codegraph_init_endpoint.py` - codegraph 端点单元测试
+- `tests/test_vivado_status_endpoint.py` - vivado-status 端点单元测试
 - `tests/test_webapi_end_to_end.py` - 路由表 + `_wrap` + `register_webapi_routes` smoke
 - `tests/test_reason_code.py` - ReasonCode literal 定义校验
-
 ## 设计依据文档索引
 
 - `docs/superpowers/specs/2026-06-18-git-worktree-switcher-design.md` - worktree 防御链

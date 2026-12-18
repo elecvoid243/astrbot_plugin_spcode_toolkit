@@ -71,7 +71,7 @@ from .tools.operation_progress import finish as _progress_finish
 from .tools.security import check_is_admin
 from .tools.vivado import VivadoSubsystem, check_vivado_available
 from .tools.webapi import register_webapi_routes
-from .tools._config import _GIT_DIFF_ENCODING
+from .tools._config import _GIT_OUTPUT_ENCODING
 
 _DEFAULT_CONFIG = {
     "es_path": "",  # Everything es.exe 路径（空值由 AstrBot 内置 external_tools 默认路径填充）
@@ -266,7 +266,7 @@ class SPCodeToolkit(star.Star):
                 capture_output=True,
                 text=True,
                 timeout=5,
-                encoding=_GIT_DIFF_ENCODING,
+                encoding=_GIT_OUTPUT_ENCODING,
                 errors="replace",
                 **_NO_WINDOW,
             )
@@ -276,22 +276,22 @@ class SPCodeToolkit(star.Star):
                     if _git_probe.stdout
                     else "unknown"
                 )
-                logger.info(f"[git-diff] detected: {_first_line}")
+                logger.info(f"[git] detected: {_first_line}")
             else:
                 logger.warning(
-                    f"[git-diff] git 探测失败(returncode={_git_probe.returncode}, "
+                    f"[git] git 探测失败(returncode={_git_probe.returncode}, "
                     f"stderr={(_git_probe.stderr or '').strip()!r})"
                     " — Git 相关端点将不可用。"
                     " 请安装 git 并确保 git 在 PATH 中。"
                 )
         except FileNotFoundError:
             logger.warning(
-                "[git-diff] git 未安装或不在 PATH 中"
+                "[git] git 未安装或不在 PATH 中"
                 " — Git 相关端点将不可用。"
                 " 请安装 git 并确保 git 在 PATH 中。"
             )
         except Exception as exc:  # pragma: no cover - defensive
-            logger.warning(f"[git-diff] 启动期探测异常: {exc!s}")
+            logger.warning(f"[git] 启动期探测异常: {exc!s}")
 
         # 注:v2.15.0 (2026-07-02) 起 /spcode/file-search 端点改用
         # ``python_ripgrep.search``(AstrBot 自带依赖,见

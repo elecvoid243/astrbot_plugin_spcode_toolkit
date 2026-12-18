@@ -1,8 +1,9 @@
 """End-to-end smoke test for the spcode webapi surface.
 
-The Dashboard talks to AstrBot via the 24 ``/spcode/*`` HTTP endpoints
-registered by :func:`tools.webapi.register_webapi_routes`.  This
-test exercises the route table and each handler in isolation:
+The Dashboard talks to AstrBot via the 7 remaining ``/spcode/*`` HTTP
+endpoints registered by :func:`tools.webapi.register_webapi_routes`.
+Every workbench route that moved into AstrBot core is gone, so this
+test exercises the route table and each remaining handler in isolation:
 
 * All handlers are present, callable, and accept the
   ``plugin`` positional + keyword args documented in their
@@ -118,6 +119,7 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
         "handle_post_file_write",
         "handle_post_file_rename",
         "handle_post_file_remove",
+        "handle_post_file_remove_restore",
         "handle_post_docs",
         "handle_patch_docs",
         "handle_delete_docs",
@@ -216,6 +218,51 @@ def test_remote_git_removed_from_chat_consumer_fields() -> None:
         "git-remote-set-url",
         "git-remote-remove",
     } & set(CHAT_FIELDS)
+
+
+def test_remaining_capabilities_keep_their_handlers() -> None:
+    """The unmigrated plugin capabilities keep their route and handler wiring."""
+    from tools.webapi import (
+        code_check,
+        code_format,
+        codegraph_init,
+        codegraph_set,
+        codegraph_status,
+        operation_progress,
+        vivado_status,
+    )
+
+    expected = {
+        "/spcode/codegraph-set": codegraph_set.handle,
+        "/spcode/codegraph-init": codegraph_init.handle,
+        "/spcode/operation-progress": operation_progress.handle,
+        "/spcode/codegraph-status": codegraph_status.handle,
+        "/spcode/vivado-status": vivado_status.handle,
+        "/spcode/code-check": code_check.handle,
+        "/spcode/code-format": code_format.handle,
+    }
+    assert {route: handler for route, _methods, handler, _desc in ROUTES} == expected
+
+
+def test_chat_consumer_whitelist_keeps_only_unmigrated_capabilities() -> None:
+    """Only the unmigrated plugin capabilities stay reachable as Chat consumers."""
+    from tools.webapi._chat_access import CHAT_FIELDS
+
+    assert set(CHAT_FIELDS) == {"operation-progress", "code-check", "code-format"}
+
+
+def test_deprecated_git_path_config_is_absent() -> None:
+    """The plugin no longer offers the deprecated ``git_path`` configuration."""
+    import json
+    from pathlib import Path
+
+    schema = json.loads(
+        (Path(__file__).resolve().parent.parent / "_conf_schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert "git_path" not in schema
+    assert "git_path" not in schema.get("items", {})
 
 
 def test_routes_table_covers_all_endpoints() -> None:
