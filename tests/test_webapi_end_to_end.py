@@ -43,15 +43,6 @@ def _make_minimal_plugin() -> MagicMock:
 _SKIP_INLINE_HANDLERS = frozenset(
     {
         "handle_post_btw",  # v2.20 (2026-07-17) — 需要 body 形参(_wrap 注入)
-        # 2026-09-08: terminal 系列 handler 的 umo 是必填位置参数
-        # (``handle_status(plugin, umo)``),无参 smoke 调用会 TypeError;
-        # 覆盖在 tests/test_terminal_webapi.py。
-        "handle_post_terminal_start",
-        "handle_post_terminal_input",
-        "handle_post_terminal_interrupt",
-        "handle_post_terminal_stop",
-        "handle_get_terminal_stream",
-        "handle_get_terminal_status",
     }
 )
 
@@ -100,6 +91,12 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
             "/spcode/git-file",
             "/spcode/git-file-diff",
             "/spcode/git-file-export",
+            "/spcode/terminal/start",
+            "/spcode/terminal/stream",
+            "/spcode/terminal/input",
+            "/spcode/terminal/interrupt",
+            "/spcode/terminal/stop",
+            "/spcode/terminal/status",
         }
         & routes
     )
@@ -120,6 +117,12 @@ def test_migrated_readonly_file_routes_are_absent() -> None:
         "handle_get_git_file",
         "handle_get_git_file_diff",
         "handle_post_git_file_export",
+        "handle_post_terminal_start",
+        "handle_get_terminal_stream",
+        "handle_post_terminal_input",
+        "handle_post_terminal_interrupt",
+        "handle_post_terminal_stop",
+        "handle_get_terminal_status",
     } & set(HANDLERS)
 
 
@@ -178,22 +181,15 @@ def test_routes_table_covers_all_endpoints() -> None:
         "/spcode/git-stash",
         "/spcode/git-stash-pop",
         "/spcode/git-stash-drop",
-        # ── 2026-09-01 终端系列 ──
-        "/spcode/terminal/start",
-        "/spcode/terminal/stream",
-        "/spcode/terminal/input",
-        "/spcode/terminal/interrupt",
-        "/spcode/terminal/stop",
-        "/spcode/terminal/status",
         # ── 2026-09-08 codegraph init/update ──
         "/spcode/codegraph-init",
     }
     # Methods sanity:
     methods = [m for entry in ROUTES for m in entry[1]]
-    assert methods.count("GET") == 7
+    assert methods.count("GET") == 5
     assert (
-        methods.count("POST") == 42
-    )  # +terminal 4 +codegraph-init +git-reset +git-tag-create +file-remove/restore
+        methods.count("POST") == 38
+    )  # +codegraph-init +git-reset +git-tag-create +file-remove/restore
     assert methods.count("PATCH") == 1
     assert methods.count("DELETE") == 1
 
@@ -489,7 +485,7 @@ async def test_wrap_get_query_via_web_request(monkeypatch) -> None:
 def test_register_webapi_routes_once_per_operation() -> None:
     plugin = MagicMock()
     register_webapi_routes(plugin)
-    assert plugin.context.register_web_api.call_count == 51
+    assert plugin.context.register_web_api.call_count == 45
 
 
 def test_register_webapi_routes_continues_on_failure() -> None:
@@ -507,7 +503,7 @@ def test_register_webapi_routes_continues_on_failure() -> None:
     plugin.context.register_web_api.side_effect = _maybe_fail
 
     register_webapi_routes(plugin)
-    assert call_count == 51
+    assert call_count == 45
 
 
 @pytest.mark.asyncio

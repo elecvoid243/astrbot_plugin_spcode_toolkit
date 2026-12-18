@@ -304,13 +304,6 @@ class SPCodeToolkit(star.Star):
         self._webapi_active = True
         register_webapi_routes(self)
 
-        # 构造 terminal 会话管理器并写入 tools.terminal.runtime 模块级单例
-        from .tools.terminal import runtime as _terminal_runtime
-        from .tools.terminal.component import TerminalSessionManager
-
-        _terminal_runtime.component = TerminalSessionManager()
-        logger.info("[terminal] manager initialized")
-
     @staticmethod
     def _flatten_config(config: dict) -> dict:
         """拍平嵌套分组: {"codegraph": {"install_dir": "..."}} → {"codegraph_install_dir": "..."}。"""
@@ -451,18 +444,6 @@ class SPCodeToolkit(star.Star):
         """Star 框架在插件卸载/重载时调用。"""
         # Registered callbacks can outlive the plugin instance's active lifecycle.
         self._webapi_active = False
-
-        # 停 terminal 管理器:终止所有残留终端进程
-        from .tools.terminal import runtime as _terminal_runtime
-
-        if _terminal_runtime.component is not None:
-            try:
-                logger.info("[terminal] terminating manager...")
-                await _terminal_runtime.component.shutdown_sessions()
-            except Exception as e:  # pragma: no cover — 防御性
-                logger.warning("[terminal] shutdown error: %s", e)
-            finally:
-                _terminal_runtime.component = None
 
         # vivado shutdown (PR-2 2026-07-23, before codegraph)
         await self._vivado.shutdown()

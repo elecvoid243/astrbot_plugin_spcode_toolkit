@@ -68,12 +68,6 @@ CHAT_FIELDS: dict[str, set[str]] = {
     "git-stash-drop": {"index", "message", "umo", "worktree"},
     "code-check": {"fix", "linter", "path", "umo", "worktree"},
     "code-format": {"check", "path", "umo", "worktree"},
-    "terminal/start": {"cwd", "shell", "umo"},
-    "terminal/stream": {"cursor", "session_id", "umo"},
-    "terminal/input": {"chars", "session_id", "umo"},
-    "terminal/interrupt": {"session_id", "umo"},
-    "terminal/stop": {"session_id", "umo"},
-    "terminal/status": {"umo"},
 }
 
 
@@ -107,20 +101,10 @@ async def authorize_chat_consumer(route: str, request: Any) -> None:
     umo = values.get("umo")
     if umo != request.chat_origin:
         raise PermissionError("Resource is unavailable")
-    # Terminal manager operations verify both the owner UMO and terminal ID.
     # Operation progress is already keyed only by this UMO.
-    if route in {
-        "operation-progress",
-        "terminal/stream",
-        "terminal/input",
-        "terminal/interrupt",
-        "terminal/stop",
-        "terminal/status",
-    }:
+    if route in {"operation-progress"}:
         return
     root = await request.require_chat_workspace(worktree=values.get("worktree"))
-    if route == "terminal/start":
-        await request.require_chat_workspace(values.get("cwd"))
     if route in {"git-init", "git-repo-check"}:
         await request.require_chat_workspace(values.get("path"))
     if request.account.role == "admin" and route in {

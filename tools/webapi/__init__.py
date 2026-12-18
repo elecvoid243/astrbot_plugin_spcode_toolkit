@@ -51,7 +51,6 @@ from . import (
     host_file_write,
     host_file_manage,
     operation_progress,  # 2026-08-06 静默操作实时进度 (GET /spcode/operation-progress)
-    terminal,  # 2026-09-01: 终端子页面 (POST/GET /spcode/terminal/*)
     vivado_status,  # PR-4 2026-07-23
 )
 
@@ -329,42 +328,6 @@ ROUTES: list[tuple[str, list[str], Callable, str]] = [
         code_format.handle,
         "对 repo 内单文件执行 code_format（默认写回，check=true 预览）",
     ),
-    (
-        "/spcode/terminal/start",
-        ["POST"],
-        terminal.handle_start,
-        "启动/替换当前会话的终端 shell 会话(供 dashboard 调用)",
-    ),
-    (
-        "/spcode/terminal/stream",
-        ["GET"],
-        terminal.handle_stream,
-        "终端输出 SSE 流(供 dashboard 调用)",
-    ),
-    (
-        "/spcode/terminal/input",
-        ["POST"],
-        terminal.handle_input,
-        "向终端写入输入(供 dashboard 调用)",
-    ),
-    (
-        "/spcode/terminal/interrupt",
-        ["POST"],
-        terminal.handle_interrupt,
-        "向终端发送中断信号 Ctrl+C(供 dashboard 调用)",
-    ),
-    (
-        "/spcode/terminal/stop",
-        ["POST"],
-        terminal.handle_stop,
-        "终止终端会话(供 dashboard 调用)",
-    ),
-    (
-        "/spcode/terminal/status",
-        ["GET"],
-        terminal.handle_status,
-        "终端会话状态与输出快照(供 dashboard 调用)",
-    ),
 ]
 
 # 旧方法名 -> 新模块级 handler (for back-compat / introspection)
@@ -410,12 +373,6 @@ HANDLERS: dict[str, Callable] = {
     "handle_post_git_stash_drop": git_stash.handle_drop,  # 2026-08-21
     "handle_post_code_check": code_check.handle,  # 2026-08-12
     "handle_post_code_format": code_format.handle,  # 2026-08-12
-    "handle_post_terminal_start": terminal.handle_start,  # 2026-09-01
-    "handle_get_terminal_stream": terminal.handle_stream,  # 2026-09-01
-    "handle_post_terminal_input": terminal.handle_input,  # 2026-09-01
-    "handle_post_terminal_interrupt": terminal.handle_interrupt,  # 2026-09-01
-    "handle_post_terminal_stop": terminal.handle_stop,  # 2026-09-01
-    "handle_get_terminal_status": terminal.handle_status,  # 2026-09-01
 }
 
 
@@ -577,6 +534,5 @@ __all__ = [
     "git_stash",  # 2026-08-21
     "git_tag_create",  # 2026-09-12
     "git_unstage",
-    "terminal",  # 2026-09-01
     "vivado_status",  # PR-4 2026-07-23
 ]

@@ -245,10 +245,6 @@ def test_no_production_subprocess_call_without_no_window():
     ROOT = Path(".")
     WRAPPER_FILES = {
         Path("tools/_helpers.py").resolve(),  # run_cmd
-        # terminal 会话 spawn: 刻意 CREATE_NEW_CONSOLE + SW_HIDE(自有隐藏
-        # 控制台,PS 5.1 标题更新语义,见 component.py 内注释),不走
-        # CREATE_NO_WINDOW 路径。视为"自管窗口策略"。
-        Path("tools/terminal/component.py").resolve(),
     }
 
     spawn_calls = []  # list of (file, lineno, text)
