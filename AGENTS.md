@@ -1,6 +1,6 @@
 # AGENTS.md - spcode 工具箱
 
-> **当前版本: v2.37.0** · Author: elecvoid243 · 最后更新: 2026-12-18
+> **当前版本: v2.38.0** · Author: elecvoid243 · 最后更新: 2026-12-19
 
 本文件供在本仓库工作的编程代理（coding agent / LLM agent）使用，描述项目结构、构建/测试命令与代码规范。修改任何代码前请先通读本文件。
 
@@ -60,10 +60,6 @@ pytest tests/test_codegraph_subsystem.py
 pytest tests/test_config_filter.py
 pytest tests/test_cppcheck_enable_config.py
 pytest tests/test_external_tools_defaults.py
-pytest tests/test_file_remove.py
-pytest tests/test_file_remove_core_shim.py
-pytest tests/test_file_remove_injection.py
-pytest tests/test_file_remove_restore.py
 pytest tests/test_fs_guard_tools.py
 pytest tests/test_git_endpoint_preflight.py
 pytest tests/test_guidance_text.py
@@ -82,14 +78,8 @@ pytest tests/test_reason_codes_spec_b.py
 pytest tests/test_run_git_async.py
 pytest tests/test_runtime_patches.py
 pytest tests/test_security_admin.py
-pytest tests/test_smoke_todo_refactor.py
 pytest tests/test_stats.py
 pytest tests/test_stdio_allowlist.py
-pytest tests/test_todo_guidance_inject.py
-pytest tests/test_todo_list.py
-pytest tests/test_todo_manage.py
-pytest tests/test_todo_scope.py
-pytest tests/test_todo_ttl_cleanup.py
 pytest tests/test_tool_runtime.py
 pytest tests/test_tool_runtime_integration.py
 pytest tests/test_validate_repo_relative_file.py
@@ -105,13 +95,13 @@ pytest tests/test_vivado_subsystem.py
 pytest tests/test_webapi_end_to_end.py
 pytest tests/test_webapi_helpers_smoke.py
 # 单个测试用例（按函数名）
-pytest tests/test_file_remove.py::test_specific_function_name
+pytest tests/test_code_check_api.py::test_specific_function_name
 
 # 单个测试用例（按类+方法）
-pytest tests/test_todo_list.py::TestClassName::test_method_name
+pytest tests/test_code_check_api.py::TestClassName::test_method_name
 
 # 按关键字筛选
-pytest tests/ -k "todo"
+pytest tests/ -k "code_check"
 pytest tests/ -k "codegraph"
 pytest tests/ -k "path_safety"
 pytest tests/ -k "worktree"
@@ -178,7 +168,6 @@ astrbot_plugin_spcode_toolkit/
 │   ├── conftest.py               # 共享 fixtures
 │   ├── test_*.py                 # 见上方"测试"命令清单
 │   └── fixtures/                 # 测试夹具（样本文件/目录）
-│       ├── webchat_todo_fixture.md
 │       └── cpp_sample/           # C++ 样本（main.cpp / widget.cpp / widget.h）
 │
 └── tools/                        # 工具实现层（子包化，PR-0~PR-7 拆分自 main.py）
@@ -212,7 +201,7 @@ astrbot_plugin_spcode_toolkit/
     │   ├── __init__.py           #   check_is_admin 导出
     │   └── admin.py              #   L1 管理员鉴权
     │
-    ├── function_tools/           # 7 个 LLM FunctionTool 类（一文件一工具，PR-2 拆分）
+    ├── function_tools/           # 5 个 LLM FunctionTool 类（一文件一工具，PR-2 拆分）
     │   ├── __init__.py           #   ALL_TOOL_CLASSES 集中注册表
     │   ├── _common.py            #   record_and_run 模板
     │   ├── code_check.py
@@ -220,9 +209,6 @@ astrbot_plugin_spcode_toolkit/
     │   ├── code_crap.py          #   v2.25 CRAP 风险检测（只读）
     │   ├── es_search.py
     │   ├── file_diff.py          #   astrbot_file_compare
-    │   ├── file_remove.py        #   上移核心(v2.29.3);核心内置同名工具时 shim 让位不注册
-    │   ├── todo_base.py          #   _TodoToolBase 共用基类 + scope 注入（v2.28.0）
-    │   └── todo_manage.py        #   v2.35: 6 个 action 单工具（create/query/add/update/delete/clear）
     │
     ├── llm_inject/               # system_prompt 指引注入辅助
     │   └── __init__.py           #   inject_guidance（marker 防重复）
@@ -232,8 +218,6 @@ astrbot_plugin_spcode_toolkit/
     ├── code_crap.py              # [业务实现] code_crap 业务实现（2026-08-30）
     ├── es_search.py              # [legacy 入口] es_search 业务实现
     ├── file_compare.py           # [legacy 入口] 文件差异业务实现
-    ├── file_remove.py            # [legacy 入口] 删除业务实现
-    ├── todo_list.py              # [legacy 入口] v2.6+ stub，保留兼容
     │
     └── webapi/                   # Web API 层（7 条路由记录 / 7 个唯一路径，每端点一文件）
         ├── __init__.py           #   ROUTES 路由表 + HANDLERS 别名 + _wrap() 适配器 + register_webapi_routes()
@@ -254,17 +238,17 @@ astrbot_plugin_spcode_toolkit/
 
 1. **入口层** `main.py`
    - 在 AstrBot 启动时被加载
-   - 注册 AstrBot **工具**（7 个本地 LLM 工具，经 `enabled_tools` 过滤；v2.29.3 起若核心已内置 `astrbot_file_remove` 则 shim 让位、跳过注册，见下节）
+   - 注册 AstrBot **工具**（5 个本地 LLM 工具，经 `enabled_tools` 过滤）
    - 注册 AstrBot **命令**（`/codegraph`(+别名`/cg`)、`/vivado`）
-   - 注册多个 `@filter.on_llm_request()` 钩子：codegraph 指引、todo/file_remove/code_check/code_format 指引、L1 鉴权
+   - 注册多个 `@filter.on_llm_request()` 钩子：codegraph 指引、code_check/code_format/code_crap 指引、L1 鉴权
    - 读取 `_conf_schema.json` 配置（`_flatten_config` 拍平嵌套分组）
    - **L1 鉴权**：整个 spcode 工具箱为管理员工具集，非管理员不可见任何工具（`_auth_guard` 钩子）
 
 2. **工具层** `tools/`（PR-0~PR-7 拆分自 main.py，子包化）
-   - `function_tools/` - 7 个 LLM FunctionTool 类，一文件一工具，`ALL_TOOL_CLASSES` 集中注册表；`main.py` 迭代此列表传给 `context.add_llm_tools(...)`
+   - `function_tools/` - 5 个 LLM FunctionTool 类，一文件一工具，`ALL_TOOL_CLASSES` 集中注册表；`main.py` 迭代此列表传给 `context.add_llm_tools(...)`
    - `codegraph/` / `vivado/` / `security/` / `llm_inject/` - 各业务子系统，对外暴露 facade 类
    - 下划线前缀模块（`_xxx.py`）：内部模块，不直接注册为 AstrBot 工具，供其他模块复用
-   - 顶层 `xxx.py`（如 `code_check.py`、`file_remove.py`）：legacy 业务实现入口，被 `function_tools/` 引用
+   - 顶层 `xxx.py`（如 `code_check.py`、`code_format.py`）：legacy 业务实现入口，被 `function_tools/` 引用
    - **关键设计**：`main.py` 仅保留插件入口职责，业务逻辑全部下沉到 `tools/*` 子包
 
 3. **Web API 层** `tools/webapi/`（v3.6+ 自 main.py 拆出）
@@ -298,23 +282,18 @@ astrbot_plugin_spcode_toolkit/
    - `superpowers/`：`specs/`（设计文档）+ `plans/`（实施计划）+ `reviews/` + `handoffs/`
    - 顶层 `webapi_endpoints_report.md` 等端点报告
 
-## file_remove 上移核心 + shim (2026-10-05, v2.29.3)
+## file_remove 与 todo_manage 迁入内核 (2026-12-19, v2.38.0)
 
-AstrBot 主仓库（`all` 分支）已内置 `astrbot_file_remove` 工具（`local` runtime）、核心配置
-`provider_settings.file_remove_blacklist`、dashboard 路由 `POST /chat/file-changes/restore-removed`。
-插件侧相应让位（**shim**），但**不删除**任何代码/路由/测试：
+AstrBot 内核已提供内置 `astrbot_file_remove`（v2.29.3）与 `todo_manage`（v2.38.0）：
 
-- **shim 探测**（`main.py`）：模块级 `_CORE_PROVIDES_FILE_REMOVE`（默认 `False`，旧核心回退）。
-  `__init__` 中 `from astrbot.core.tools.registry import get_builtin_tool_class` 后
-  `get_builtin_tool_class("astrbot_file_remove") is not None` 判定核心是否已提供；旧核心无该
-  registry（`ImportError`）一律视为“未提供”。为真则从 `tools_to_register` 过滤 `FileRemoveTool`，
-  日志 `[file_remove] 核心已提供内置 astrbot_file_remove，插件让位`。
-- **删除恢复入口已下线**：旧核心回退用的 `tools/file_remove_restore.py`、
-  `tools/webapi/file_remove_restore.py` 与路由 `POST /spcode/file-remove/restore` 已随工作台后端
-  迁入内核一并删除，删除恢复统一由内核 `POST /chat/file-changes/restore-removed` 承担。
-- **配置兼容**：`_conf_schema.json` 的 `file_remove_blacklist` 仅加 deprecated 标注，**字段名不变**
-  （须知第 9 条：不改字段名以免破坏既有用户配置）；新核心用户改用
-  `provider_settings.file_remove_blacklist`。该字段仍被 `tools/codegraph/manager.py` 读取。
+- 插件已删除 `tools/function_tools/file_remove.py`、`tools/function_tools/todo_manage.py`、
+  `tools/function_tools/todo_base.py`、`tools/todo_list.py` 及对应配置、指引与测试。
+- 插件不再探测、不再保留旧核心回退 shim；升级需同步升级 AstrBot。
+- `_conf_schema.json` 的 `file_remove_blacklist` 字段名保留：`tools/codegraph/manager.py`
+  仍把它作为目录校验黑名单读取。文件删除黑名单请用核心 `provider_settings.file_remove_blacklist`；
+  todo 隔离/TTL 请用核心 `provider_settings.todo_subagent_isolation` / `provider_settings.todo_subagent_ttl_days`。
+- 决策见 AstrBot `docs/adr/0010-migrate-file-remove-and-todo-manage-into-core.md`。
+
 ## 代码风格指南
 
 ### 导入 (Imports)
@@ -346,13 +325,13 @@ AstrBot 主仓库（`all` 分支）已内置 `astrbot_file_remove` 工具（`loc
 
 | 类别 | 规范 | 示例 |
 |------|------|------|
-| 模块 | `snake_case`，内部模块下划线前缀 | `file_remove.py`、`_helpers.py` |
-| 类 | `PascalCase` | `FileRemoveTool`、`TodoItem` |
+| 模块 | `snake_case`，内部模块下划线前缀 | `code_check.py`、`_helpers.py` |
+| 类 | `PascalCase` | `CodeCheckTool`、`CodeCrapTool` |
 | 函数/方法 | `snake_case` | `delete_file`、`parse_config` |
 | 变量 | `snake_case` | `workspace_root`、`max_depth` |
 | 常量 | `UPPER_SNAKE_CASE` | `MAX_FILE_SIZE`、`DEFAULT_TIMEOUT` |
 | 私有成员 | 下划线前缀 | `_internal_state`、`_validate()` |
-| AstrBot 工具名 | 业务前缀 + 功能 | `astrbot_file_remove`、`astrbot_file_compare` |
+| AstrBot 工具名 | 业务前缀 + 功能 | `astrbot_file_compare`、`code_check` |
 | MCP 工具名 | 无 `astrbot_` 前缀 | `codegraph_search`、`codegraph_explore` |
 
 ### 错误处理 (Error Handling)
@@ -361,7 +340,7 @@ AstrBot 主仓库（`all` 分支）已内置 `astrbot_file_remove` 工具（`loc
 - 优先捕获具体异常；`except Exception` 仅用于顶层兜底
 - 工具层错误：**返回结构化错误给 LLM**，而非抛出异常中断会话
 - 路径操作**必须经过 `tools/_path_safety.py` 校验**，防止沙箱逃逸
-- 高危操作（文件删除等）实现**双层黑名单 + 批量确认**机制（参考 `file_remove.py`）
+- 高危操作（文件删除等）实现**双层黑名单 + 批量确认**机制（核心 `astrbot_file_remove`）
 - 外部进程调用（cppcheck / clang-format / es.exe / codegraph MCP / git）：**必须**处理退出码与 stderr
 - 资源清理：`try/finally` 或 `contextlib` 确保子进程、文件句柄、网络连接关闭
 - 自定义异常：为每个工具模块定义专属异常类（如 `FileRemoveError`）
@@ -403,7 +382,7 @@ AstrBot 主仓库（`all` 分支）已内置 `astrbot_file_remove` 工具（`loc
 10. **路径安全**：任何涉及用户输入路径的代码，先调用 `_path_safety` 校验，**不要**自己实现路径判断
 11. **Web API 参数安全**：工作目录由 AstrBot 验证，管理员显式选择的 worktree 须由本体校验并映射项目子目录。禁止变更会话激活状态或回退到其他会话。
 12. **配置拍平**：`_conf_schema.json` 是分组结构，`main.py._flatten_config()` 会把嵌套分组拍平为顶层键（如 `codegraph.codegraph_enabled` -> `codegraph_enabled`）。新增配置项时保持此约定
-13. **版本号统一**：当前版本统一为 **v2.37.0**。发布时同步更新 `metadata.yaml` 的 `version` 字段、`main.py` 的 `@register` 版本、README 与本文档的当前版本，并在 `CHANGELOG.md` 补一条对应版本的记录（Dashboard 插件页的「更新日志」直接读该文件）
+13. **版本号统一**：当前版本统一为 **v2.38.0**。发布时同步更新 `metadata.yaml` 的 `version` 字段、`main.py` 的 `@register` 版本、README 与本文档的当前版本，并在 `CHANGELOG.md` 补一条对应版本的记录（Dashboard 插件页的「更新日志」直接读该文件）
 
 ## codegraph init 语义 (2026-11-18, v2.35.1)
 
@@ -548,4 +527,4 @@ pytest tests/ --cov=tools                    # 覆盖率
 
 ---
 
-> Author: elecvoid243 · 本文档同步至 v2.37.0 (2026-12-18)
+> Author: elecvoid243 · 本文档同步至 v2.38.0 (2026-12-19)

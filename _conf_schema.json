@@ -8,11 +8,9 @@
       "code_format",
       "code_crap",
       "es_search",
-      "file_remove",
-      "file_compare",
-      "todo_list"
+      "file_compare"
     ],
-    "hint": "默认全部禁用。todo_list 勾选后启用 todo_manage(覆盖 6 个 action)。codegraph 由下方独立开关控制。code_format 是写入工具(会修改文件),plan 模式下默认被禁用。"
+    "hint": "默认全部禁用。codegraph 由下方独立开关控制。code_format 是写入工具(会修改文件),plan 模式下默认被禁用。"
   },
   "allowed_ids": {
     "description": "额外允许使用本插件的用户 ID",
@@ -146,13 +144,13 @@
     }
   },
   "file_remove": {
-    "description": "file_remove — 安全文件/目录删除",
-    "hint": "路径黑名单 + 批量确认机制。仅放到回收站而不彻底删除",
+    "description": "历史兼容：路径黑名单",
+    "hint": "文件删除已迁入 AstrBot 内核（astrbot_file_remove），此分组仅为兼容既有配置：codegraph 目录选择仍读取下列黑名单；文件删除黑名单请用核心配置 provider_settings.file_remove_blacklist。",
     "type": "object",
     "items": {
       "file_remove_blacklist": {
         "description": "用户自定义黑名单(已弃用)",
-        "hint": "[deprecated] 每行一个绝对路径前缀,与内置系统目录黑名单叠加生效。在黑名单中的路径无法被删除。新版核心已内置 astrbot_file_remove 工具,请改用核心配置 provider_settings.file_remove_blacklist;本字段仅对旧核心回退路径(插件自注册的 astrbot_file_remove)生效",
+        "hint": "[deprecated] 每行一个绝对路径前缀。该字段名保留以兼容既有配置：codegraph 的目录校验仍会读取它。文件删除已由核心 astrbot_file_remove 提供，请改用核心配置 provider_settings.file_remove_blacklist。",
         "type": "list",
         "item": {
           "type": "string",
@@ -184,25 +182,6 @@
         "hint": "LLM 调用 codegraph_* 工具省略 projectPath 时使用。",
         "type": "string",
         "default": ""
-      }
-    }
-  },
-  "todo": {
-    "description": "todo 工具",
-    "hint": "todo_manage 工具的隔离与清理策略",
-    "type": "object",
-    "items": {
-      "todo_subagent_isolation": {
-        "description": "subagent 使用独立的 todo 列表",
-        "hint": "开启后每个 subagent 的 todo 与主 agent 完全隔离(独立 .md 文件),避免并发写冲突。关闭则回到 v2.27.0 的共享行为(并发下可能丢数据)。",
-        "type": "bool",
-        "default": true
-      },
-      "todo_subagent_ttl_days": {
-        "description": "subagent todo 文件保留天数",
-        "hint": "惰性清理:每次 todo 工具调用时最多每小时清理一次超过该天数的 sub__*.md。0 = 不清理。主 agent 的文件永不被清理。",
-        "type": "int",
-        "default": 30
       }
     }
   },

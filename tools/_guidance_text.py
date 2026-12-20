@@ -26,39 +26,6 @@ A codegraph project is loaded. When dealing with the code for this project:
 """
 
 
-# astrbot_file_remove_tool 启用时注入到 system_prompt 末尾的指引。
-# 设计目标:让 LLM 优先使用 file_remove 工具(自带路径安全 + 回收站)而非绕过。
-# 无 session state 依赖——只靠 self._tool_names 作为 gate。
-FILE_REMOVE_GUIDANCE_MARKER: str = "# Delete files only when necessary"
-
-FILE_REMOVE_GUIDANCE: str = f"""
-{FILE_REMOVE_GUIDANCE_MARKER}
-Priority use 'astrbot_file_remove' for file or directory deletion. DO NOT use shell commands (such as' rm '/' del ') or Python calls to bypass it.
-"""
-
-
-# 6 个 todo_* 工具启用时注入到 system_prompt 末尾的约束。
-# 设计目标:让 LLM 在 multi-step 任务中"先建 list、再动手、逐条标 done",
-# 仿照 OpenCode anthropic.txt "Task Management" 段 + todowrite.txt 模板。
-# 措辞刻意用 "VERY frequently" / 粗体强调 / 防遗忘结尾句提升触发率。
-# 注: v2.35 起 6 个 todo 工具合并为 todo_manage(action=...),批量更新由
-# action="update" + item_ids=[...] 承担;旧版 "Do NOT batch" 文案已移除。
-TODO_GUIDANCE_MARKER: str = "# Use `todo_manage` to record tasks"
-
-TODO_GUIDANCE: str = f"""
-{TODO_GUIDANCE_MARKER}
-You have access to the `todo_manage` tool to plan and track multi-step tasks.
-Use it VERY frequently:
-- Call `todo_manage(action="create", items=[...])` **before** starting the first step of a multi-step task (3+ steps).
-- Call `todo_manage(action="update", item_ids=[N], status="in_progress")` when you start a step.
-- Call `todo_manage(action="update", item_ids=[N], status="done")` **as soon as** you complete a step.
-- Call `todo_manage(action="query")` to re-read the current list.
-- Your todo list is per-agent: subagents keep their own separate list, and the main agent cannot see it (and vice versa). Never assume another agent's items are yours.
-
-If you do not use this tool when planning, you may forget important tasks — and that is unacceptable.
-"""
-
-
 CODE_CHECK_GUIDANCE_MARKER: str = "# Use `code_check` for linting"
 
 CODE_CHECK_GUIDANCE: str = f"""

@@ -4,6 +4,20 @@ spcode 工具箱的版本变更记录。格式参考 [Keep a Changelog](https://
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。本文件由 AstrBot Dashboard 插件页的
 「更新日志」按钮直接读取并渲染。
 
+## [v2.38.0] - 2026-12-19
+
+### 变更
+
+- 需要与 AstrBot 同步升级。`astrbot_file_remove` 与 `todo_manage` 两个 LLM 工具迁入 AstrBot 内核作为内置工具，插件不再注册也不再包含其实现。
+- 移除插件侧 `astrbot_file_remove` 的旧核心回退实现与让位 shim；文件删除统一由核心内置 `astrbot_file_remove` 提供。
+- `todo_manage` 的 6 个 action、`.md` 存储格式、subagent 隔离与 TTL 配置随工具迁入核心；旧 todo 文件由核心首次使用时复制到 `data/agent_todos`。
+
+### 移除
+
+- 移除插件 `FileRemoveTool` / `TodoManageTool` / `todo_list` 存储及相关配置、system_prompt 指引与测试。
+- 移除 `enabled_tools` 的 `todo_list`、`file_remove` 组别名及 `todo_manage`、`astrbot_file_remove` 工具项。
+- `file_remove_blacklist` 配置字段保留给 codegraph 目录校验兼容；文件删除黑名单请改用核心 `provider_settings.file_remove_blacklist`。
+
 ## [v2.37.0] - 2026-12-18
 
 ### 变更

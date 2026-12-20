@@ -1,6 +1,6 @@
 # spcode 工具箱
 
-> **当前版本: v2.37.0** · 作者: elecvoid243 · [更新日志](CHANGELOG.md)
+> **当前版本: v2.38.0** · 作者: elecvoid243 · [更新日志](CHANGELOG.md)
 
 AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用工具，并附带一套供 Dashboard 消费的 Web API。
 
@@ -12,9 +12,8 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 |------|------|
 | 代码质量 | `code_check` 语法+风格合并检查；`code_format` 源码自动格式化 |
 | 代码理解 | 通过 codegraph 官方 MCP server 注入 `codegraph_explore` 语义搜索工具（codegraph ≥ 1.5 默认仅暴露该工具） |
-| 文件操作 | `astrbot_file_remove` 沙箱化删除（v2.29.3 起已上移内核）；`astrbot_file_compare` 结构化差异比较 |
+| 文件操作 | `astrbot_file_compare` 结构化差异比较 |
 | 文件搜索 | `es_search` Everything/locate/fd/Python 兜底文件名搜索 |
-| 任务管理 | `todo_manage` 单工具（6 个 action），LLM 自我管理跨会话持久化任务清单 |
 | 交互式 Shell | 由 AstrBot 核心 `astrbot_execute_shell` / `astrbot_shell_session` 提供（本插件已不再内置） |
 | 工作区 | 使用 AstrBot 当前会话的工作目录，支持激活的工作树和项目子目录 |
 | 文件访问模式 | 由核心 `/mode readonly\|workspace\|full` 提供（v2.35.0 起从本插件迁移） |
@@ -22,9 +21,11 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 > **L1 鉴权**: spcode 工具箱是**管理员工具集**。非管理员用户看不到上述任何工具；管理员可见全部。codegraph MCP 工具同样受此鉴权约束。
 
+> `astrbot_file_remove`（v2.29.3 起）与 `todo_manage`（v2.38.0 起）已迁入 AstrBot 内核作为内置工具，插件不再提供。
+
 ## 工具清单
 
-### 本地 LLM 工具（7 个）
+### 本地 LLM 工具（5 个）
 
 通过 `enabled_tools` 配置项按需启用（默认全部禁用）。勾选快捷组名会自动展开为一组子工具。
 
@@ -33,9 +34,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 | `code_check` | 代码质量（只读） | Python (ruff) / C·C++ (cppcheck 正确性 + clang-format 格式，与 code_format 同源) 语法+风格合并检查，结构化 issues |
 | `code_format` | 代码质量（写入） | 源码自动格式化：`.py` → ruff format；C/C++/Java/JS/TS/C# → clang-format (stdin/stdout，项目内 `.clang-format` 优先)。v2.14 引入 |
 | `es_search` | 文件搜索 | Windows Everything (es.exe) 毫秒级搜索；Linux/macOS `locate`→`fd`→Python `os.walk` 三层 fallback |
-| `astrbot_file_remove` | 文件操作（写入） | 沙箱化文件/目录删除，双层黑名单 + 批量确认提案机制。**v2.29.3 起已上移内核**：AstrBot 主仓库内置同名工具时插件让位不重复注册（旧核心仍由本插件提供），详见下节 |
 | `astrbot_file_compare` | 文件操作（只读） | 结构化文件差异（added/removed 行数 + unified diff），UTF-8/GBK 自适应 |
-| `todo_manage` | 任务管理（1 个，组别名 `todo_list`） | LLM 自我管理任务清单；v2.35 把 6 个独立工具合并为单个 `action` 分发工具 |
 
 ### MCP 工具（codegraph，默认 1 个）
 
@@ -112,7 +111,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
-| `enabled_tools` | 多选列表 | `[]` | 启用的工具名（含快捷组名）。勾选 `todo_list` 自动启用 `todo_manage`。修改后需重启 AstrBot。默认全部禁用（安全默认） |
+| `enabled_tools` | 多选列表 | `[]` | 启用的工具名（含快捷组名）。修改后需重启 AstrBot。默认全部禁用（安全默认） |
 | `allowed_ids` | 字符串 | `""` | 额外允许使用本插件的用户 ID（逗号分隔），与 AstrBot 全局管理员并集生效 |
 
 ### code_check 配置
@@ -139,13 +138,13 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 > `code_format` 是**写入工具**（可能修改文件），只读模式下默认被禁用。默认不在 `enabled_tools` 中勾选，需显式启用。
 
-### file_remove 配置
+### file_remove 配置（历史兼容）
 
-> **v2.29.3 起 `astrbot_file_remove` 已上移内核**，新核心请改用核心配置项 `provider_settings.file_remove_blacklist`。下表插件字段已标注 deprecated，**字段名保留**以免破坏既有用户配置；仅在旧核心回退路径（插件自注册 `astrbot_file_remove`）下生效。
+> `astrbot_file_remove` 已迁入 AstrBot 内核，不再由插件提供。`file_remove_blacklist` 字段名保留以兼容既有配置：codegraph 的目录校验仍读取它。文件删除黑名单请改用核心配置 `provider_settings.file_remove_blacklist`。
 
 | 字段 | 类型 | 默认 | 说明 |
 |------|------|------|------|
-| `file_remove_blacklist` | 字符串列表 | `[]` | **[deprecated]** 用户自定义黑名单，每行一个绝对路径前缀，与内置系统目录黑名单叠加生效。新核心改用 `provider_settings.file_remove_blacklist` |
+| `file_remove_blacklist` | 字符串列表 | `[]` | **[deprecated]** 绝对路径前缀列表；codegraph 目录校验仍读取；文件删除请改用核心配置 `provider_settings.file_remove_blacklist` |
 
 ### es_search 配置
 
@@ -165,9 +164,7 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 
 `enabled_tools` 多选列表除独立工具外，还支持**快捷组名**（group alias）-- 勾选后系统一次性给 LLM 注入该组全部子工具，避免漏勾导致功能残缺：
 
-- `todo_list` (v2.6.1+) - 自动展开为 `todo_manage` 共 1 个工具（v2.35 起 6 个 action 覆盖原 6 个工具）
 - `file_compare` - 展开为 `astrbot_file_compare`
-- `file_remove` - 展开为 `astrbot_file_remove`
 
 > v2.12 起 `todo_modify` 工具已删除，老 config 中显式列出的 `todo_modify` 会被 `filter_enabled_tools()` 报告为 `unknown` 提示升级，不会静默忽略。`inta_shell` 组别名同样已移除，老 config 中的该条目会报 `unknown`。
 
@@ -217,105 +214,17 @@ AstrBot 插件，为 LLM Agent 提供一组面向 C/C++/Python 开发的实用�
 - **Windows**：通过 Everything CLI (`es.exe`) 毫秒级搜索，支持 wildcard、regex、扩展名/路径过滤、大小写/全词、排序
 - **Linux/macOS**：`locate` → `fd` → Python `os.walk` 三层自动降级
 
-### astrbot_file_remove - 文件删除
+### astrbot_file_remove（已迁入 AstrBot 内核）
 
-> **v2.29.3：本工具已上移 AstrBot 内核**（`local` runtime，配核心配置 `provider_settings.file_remove_blacklist`）。插件在 `__init__` 中探测核心是否已注册内置 `astrbot_file_remove`（`astrbot.core.tools.registry.get_builtin_tool_class`）：核心已提供则**让位**、不重复注册；旧核心无该 registry（`ImportError`）时照常注册本插件工具，能力不丢。下文的删除/黑名单/提案语义对新旧两条路径均适用。
-
-删除文件或目录时有两层黑名单保护：
-
-| 层级 | 来源 | 说明 |
-|------|------|------|
-| 内置系统目录 | 代码常量 | 拦截 `C:/Windows`、`/etc`、`/System` 等，不可绕过 |
-| 用户自定义 | 插件配置 `file_remove_blacklist` | 拦截用户指定的关键路径 |
-
-**匹配规则**：目标路径 `resolve()` → 归一化（`\` 转 `/` → `lower()`）→ 与黑名单前缀"完全相等"或"以 `前缀/` 开头"即拦截。
-
-**提案协议**：
-- 目录删除需 `confirm=true`
-- 目录内文件数超过 `max_items`（默认 50）时，不直接删除，返回 proposal 要求二次确认
-- 黑名单拦截时返回 `evidence.blocked_by`（用户黑名单带 `user:` 前缀），LLM 看到后不应重试，应向用户解释路径被保护
-- 删除走系统回收站（`send2trash`），可恢复
-
-**配置示例**：
-
-```json
-{
-  "file_remove_blacklist": [
-    "C:/important",
-    "/home/me/secret",
-    "D:/projects/secret"
-  ]
-}
-```
-
-**回收站恢复（双轨）**：删除走系统回收站（`send2trash`），可在 ChatUI 回合文件变更总结卡片点"撤销删除"复原：
-
-- **唯一恢复入口**：dashboard 调内核路由 `POST /chat/file-changes/restore-removed` 完成复原。
-
-> 旧核心回退用的插件端点 `POST /spcode/file-remove/restore`（业务实现 `tools/file_remove_restore.py`、webapi `tools/webapi/file_remove_restore.py`）已随工作台后端迁入内核一并删除。
+自 v2.38.0 起文件删除工具由 AstrBot 内核作为内置 `astrbot_file_remove` 提供（`local` runtime，配核心配置 `provider_settings.file_remove_blacklist`）。插件不再注册或包含该工具；删除、黑名单、提案与回收站语义以核心实现为准。
 
 ### astrbot_file_compare - 文件差异比较
 
 比较两个文本文件，返回结构化 diff（added/removed 行数 + unified diff，最多 100 行）。超过 50MB 的文件会被拒绝。编码自动检测：UTF-8 优先，GBK 兜底。
 
-### todo_manage - LLM 自我管理任务清单
+### todo_manage（已迁入 AstrBot 内核）
 
-跨会话持久化的任务清单系统。**v2.35** 起 6 个独立工具合并为单一 `todo_manage`，通过 `action` 参数覆盖全部能力（create / query / add / update / delete / clear）。
-
-**6 个 action：**
-
-- `todo_manage(action="create", items?, title?, from_path?)` - 创建/覆盖当前用户的列表（`from_path` 从 .md 领养，与 `items` 互斥）
-- `todo_manage(action="query")` - 读取当前列表（含 `stats` + `attention_items`）
-- `todo_manage(action="add", items=[{...}, ...])` - 追加一个或多个 item 到现有列表
-- `todo_manage(action="update", item_ids, status?, notes?)` - 更新一个或多个 item 的 status / notes
-- `todo_manage(action="delete", item_ids)` - 删除一个或多个 item
-- `todo_manage(action="clear")` - 删除整个列表
-
-**通用语义：**
-- 4 种状态：`pending [ ]` / `in_progress [~]` / `done [x]` / `cancelled [-]`
-- 按 umo（unified_msg_origin）隔离：私聊/群聊/不同群各自独立一份（v2.11 起切断"会话接力"）
-- 批量操作任意失败 → 全量回滚
-- `in_progress` + `notes` → 在 query 结果中标记为 `attention`
-- 总计超过 100 项 → 拒绝添加
-
-**notes 三态**（仅 `action="update"`）：未传=保留旧值 / `""`=清空 / `"xxx"`=覆盖。注意不要传 `null`（当前实现按"未传"处理）。
-
-**v2.9+ 从 .md 文件领养清单（`action="create"` + `from_path`）：** 参数与 `items` 互斥；路径必须是绝对路径；文件大小上限 1MB；解析后 0 个 item 报错；领养（adopt）语义：保留 `status` / `notes`，但重排 ID 从 1、改写 `umo` 为当前会话、`updated_at = now()`。
-
-```python
-# A) 创建（items 模式）
-todo_manage(action="create", title="重构模块", items=[
-    {"title": "分析代码"},
-    {"title": "切分函数"},
-    {"title": "补测试"},
-])
-
-# B) 从 .md 领养
-todo_manage(action="create", from_path="/abs/path/to/webchat_plan.md", title="我的 v1.0 计划")
-
-# C) 查询当前清单（含 stats + attention_items）
-todo_manage(action="query")
-
-# D) 批量追加
-todo_manage(action="add", items=[
-    {"title": "写测试", "status": "in_progress"},
-    {"title": "补文档", "status": "pending"},
-])
-
-# E) 更新状态（item_ids 必须是 list[int]）
-todo_manage(action="update", item_ids=[1, 3], status="done")
-todo_manage(action="update", item_ids=[2], status="in_progress",
-            notes="等待用户确认函数切分边界")
-
-# F) 删除单个 / 批量
-todo_manage(action="delete", item_ids=[1])
-todo_manage(action="delete", item_ids=[2, 3])
-
-# G) 清空整个列表
-todo_manage(action="clear")
-```
-
-**迁移说明：** `todo_modify` 仅在 v2.6 ~ v2.11 之间存在，v2.12 起彻底删除；v2.35 起 6 个独立 todo 工具（create / query / add / update / delete / clear）合并为 `todo_manage`。老 config 中显式列出的 `todo_modify` 或已删除的工具名会被 `filter_enabled_tools()` 报告为 `unknown`，引导改用 `todo_list` 组别名。
+自 v2.38.0 起 todo 管理工具由 AstrBot 内核作为内置 `todo_manage` 提供（6 个 action：create / query / add / update / delete / clear）。插件不再注册或包含该工具、存储、配置与指引；行为以核心实现为准。
 
 ## codegraph 集成
 
@@ -462,16 +371,13 @@ astrbot_plugin_spcode_toolkit/
     │   ├── __init__.py           #   check_is_admin 导出
     │   └── admin.py              #   L1 管理员鉴权
     │
-    ├── function_tools/           # 7 个 LLM FunctionTool 类（一文件一工具）
+    ├── function_tools/           # 5 个 LLM FunctionTool 类（一文件一工具）
     │   ├── __init__.py           #   ALL_TOOL_CLASSES 集中注册表
     │   ├── _common.py            #   record_and_run 模板
     │   ├── code_check.py
     │   ├── code_format.py        #   v2.14
     │   ├── es_search.py
     │   ├── file_diff.py          #   astrbot_file_compare
-    │   ├── file_remove.py
-    │   ├── todo_base.py          #   _TodoToolBase 共用基类
-    │   └── todo_manage.py        #   v2.35: 6 个 action 单工具
     │
     ├── llm_inject/               # system_prompt 指引注入辅助
     │   └── __init__.py           #   inject_guidance（marker 防重复）
@@ -480,8 +386,6 @@ astrbot_plugin_spcode_toolkit/
     ├── code_format.py            # [legacy 入口] code_format 业务实现
     ├── es_search.py              # [legacy 入口] es_search 业务实现
     ├── file_compare.py           # [legacy 入口] 文件差异业务实现
-    ├── file_remove.py            # [legacy 入口] 删除业务实现
-    ├── todo_list.py              # [legacy 入口] v2.6+ stub，保留兼容
     └── webapi/                   # Web API 层（7 条路由，每端点一文件）
         ├── __init__.py           #   ROUTES 路由表 + HANDLERS 别名 + _wrap() 适配器 + register_webapi_routes()
         ├── _helpers.py           #   ReasonCode / _make_envelope / _git_endpoint_preflight / _validate_repo_relative_file / _run_git_async / _JSONResponseCompat
@@ -498,13 +402,13 @@ astrbot_plugin_spcode_toolkit/
 
 ### 架构分层
 
-1. **入口层** `main.py`：在 AstrBot 启动时被加载；注册 AstrBot 工具（供 LLM 调用）+ 命令（`/codegraph`(+别名 `/cg`)、`/vivado`）+ 多个 `@filter.on_llm_request()` 钩子（codegraph 指引、todo/file_remove/code_check/code_format 指引、vivado 指引、L1 鉴权）；读取 `_conf_schema.json` 配置；**L1 鉴权**：整个 spcode 工具箱为管理员工具集，非管理员不可见任何工具
+1. **入口层** `main.py`：在 AstrBot 启动时被加载；注册 AstrBot 工具（供 LLM 调用）+ 命令（`/codegraph`(+别名 `/cg`)、`/vivado`）+ 多个 `@filter.on_llm_request()` 钩子（codegraph 指引、code_check/code_format/code_crap 指引、vivado 指引、L1 鉴权）；读取 `_conf_schema.json` 配置；**L1 鉴权**：整个 spcode 工具箱为管理员工具集，非管理员不可见任何工具
 
 2. **工具层** `tools/`（PR-0~PR-7 拆分自 main.py，子包化）：
-   - `function_tools/` - 7 个 LLM FunctionTool 类，一文件一工具，`ALL_TOOL_CLASSES` 集中注册表
+   - `function_tools/` - 5 个 LLM FunctionTool 类，一文件一工具，`ALL_TOOL_CLASSES` 集中注册表
    - `codegraph/` / `vivado/` / `security/` / `llm_inject/` - 各业务子系统
    - 下划线前缀模块（`_xxx.py`）：内部模块，不直接注册为 AstrBot 工具
-   - 顶层 `xxx.py`（如 `code_check.py`、`file_remove.py`）：legacy 业务实现入口，被 function_tools/ 引用
+   - 顶层 `xxx.py`（如 `code_check.py`、`code_format.py`）：legacy 业务实现入口，被 function_tools/ 引用
 
 3. **Web API 层** `tools/webapi/`（v3.6+ 自 main.py 拆出）：
    - 每个端点一个文件，handler 命名固定为 `async def handle(plugin, ...) -> dict`（`docs_crud.py` 例外，一文件承载三方法）

@@ -1,8 +1,6 @@
 """fs_access guards in plugin write tools (readonly / workspace).
 
 Contract notes (verified against the real wrappers):
-  - FileRemoveTool.call runs the SYNC tools.file_remove.remove via
-    run_sync + unwrap; exceptions are caught and wrapped by err_json.
   - CodeFormatTool.call runs the SYNC tools.code_format.format through
     record_and_run (run_sync + unwrap); exceptions are wrapped by err_json.
   The blocking tests therefore patch the sync module functions with plain
@@ -19,7 +17,6 @@ import pytest
 from astrbot.core.agent.run_context import ContextWrapper
 from astrbot.core.tools import fs_access
 from tools.function_tools.code_format import CodeFormatTool
-from tools.function_tools.file_remove import FileRemoveTool
 
 UMO = "webchat:FriendMessage:webchat!tester!s1"
 
@@ -40,29 +37,6 @@ def _clean_state():
     fs_access.reset()
     yield
     fs_access.reset()
-
-
-@pytest.mark.asyncio
-async def test_file_remove_blocked_in_readonly(tmp_path, monkeypatch):
-    fs_access.set_mode_for_umo(UMO, fs_access.FileAccessMode.READONLY)
-    target = tmp_path / "victim.txt"
-    target.write_text("x", encoding="utf-8")
-
-    from tools import file_remove as file_remove_mod
-
-    called = False
-
-    def _fail(*_a, **_k):
-        # Sync: FileRemoveTool.call wraps remove() via run_sync (executor).
-        nonlocal called
-        called = True
-        raise AssertionError("unguarded file_remove.remove was called")
-
-    monkeypatch.setattr(file_remove_mod, "remove", _fail)
-    result = await FileRemoveTool().call(_make_context(), path=str(target))
-    assert not called
-    assert "readonly" in str(result)
-    assert target.exists()
 
 
 @pytest.mark.asyncio

@@ -14,7 +14,6 @@ OPERATIONS = {
     "code_check": ("code_check", "check"),
     "code_format": ("code_format", "format"),
     "code_crap": ("code_crap", "check"),
-    "file_remove": ("file_remove", "remove"),
 }
 
 

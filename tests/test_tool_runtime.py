@@ -104,22 +104,14 @@ def test_missing_native_ruff_never_falls_back_to_user_install(
     run.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "operation", ["code_check", "code_format", "code_crap", "file_remove"]
-)
+@pytest.mark.parametrize("operation", ["code_check", "code_format", "code_crap"])
 def test_public_interface_delegates_without_loading_host_dependencies(
     bundle: Path, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
     from importlib import import_module
 
     module = import_module(f"tools.{operation}")
-    name = (
-        "format"
-        if operation == "code_format"
-        else "remove"
-        if operation == "file_remove"
-        else "check"
-    )
+    name = "format" if operation == "code_format" else "check"
     invoke = Mock(return_value={"ok": True, "from_bundle": True})
     monkeypatch.setattr(runtime, "invoke", invoke)
     function = getattr(module, name)

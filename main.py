@@ -1,14 +1,12 @@
 """
 astrbot_plugin_spcode_toolkit — spcode 精简开发工具箱
 
-为 LLM Agent 提供 7 个核心开发工具：
+为 LLM Agent 提供 5 个核心开发工具：
   - code_check（Python / C·C++ 语法+风格合并检查）
   - code_format（源代码自动格式化，写工具）
   - codegraph（语义索引 + 调用链追踪）
   - es_search（文件名极速搜索）
-  - file_remove（沙箱化删除）
   - file_compare（文件差异比较）
-  - todo_list（LLM 自我管理）
 
 参考自 Irmia DevKit 大幅精简。
 """
@@ -22,10 +20,7 @@ import os
 from astrbot.api import logger, star
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.provider import ProviderRequest
-from astrbot.api.star import (  # noqa: F401  (re-export for test compat: tests/test_todo_list.py uses main_mod.StarTools)
-    StarTools,
-    register,
-)
+from astrbot.api.star import register
 
 # 业务子系统 import — 详见 docs/superpowers/specs/2026-06-23-main-py-refactor-design.md
 # main.py 在 PR-0~PR-7 拆分后只保留插件入口职责; 业务逻辑全部下沉到 tools/* 子包。
@@ -38,12 +33,8 @@ from .tools._guidance_text import (
     CODE_CRAP_GUIDANCE_MARKER,
     CODE_FORMAT_GUIDANCE,
     CODE_FORMAT_GUIDANCE_MARKER,
-    FILE_REMOVE_GUIDANCE,
-    FILE_REMOVE_GUIDANCE_MARKER,
     PROJECT_CODEGRAPH_GUIDANCE,
     PROJECT_GUIDANCE_MARKER,
-    TODO_GUIDANCE,
-    TODO_GUIDANCE_MARKER,
 )
 from .tools.codegraph import (
     CodegraphManager,
@@ -52,8 +43,6 @@ from .tools.codegraph import (
 )
 from .tools.codegraph import state as _codegraph_state
 
-# re-export FunctionTool 类供 tests/test_*.py 旧用法 (main_mod.TodoCreateTool 等)
-# v2.35 (PR-merge-todo): 6 个 todo 工具合并为 todo_manage
 from .tools.function_tools import (  # noqa: F401  (re-export for test compat)
     ALL_TOOL_CLASSES,
     CodeCheckTool,
@@ -61,10 +50,7 @@ from .tools.function_tools import (  # noqa: F401  (re-export for test compat)
     CodeFormatTool,  # v2.14
     EsSearchTool,
     FileDiffTool,
-    FileRemoveTool,
-    TodoManageTool,
 )
-from .tools.function_tools.todo_base import _TodoToolBase
 from .tools.llm_inject import inject_guidance
 from .tools.operation_progress import begin as _progress_begin
 from .tools.operation_progress import finish as _progress_finish
@@ -83,7 +69,7 @@ _DEFAULT_CONFIG = {
     "codegraph_project": "",  # codegraph daemon 默认操作的工程根目录
     "allowed_ids": "",  # 逗号分隔额外允许的用户 ID
     "enabled_tools": [],  # 启用的工具名列表；空 = 全部禁用（安全默认）
-    "file_remove_blacklist": [],  # file_remove 用户自定义黑名单：绝对路径前缀列表
+    "file_remove_blacklist": [],  # 历史路径黑名单（codegraph 目录校验仍读取）
     # v2.14.1: code_format 配置(从 code_format 分组拍平;LLM 不可见,
     # 注入到 CodeFormatTool 实例属性 default_style / default_indent)
     "default_style": "llvm",  # clang-format 默认风格(兼容 legacy astyle 风格名)
@@ -102,18 +88,12 @@ _DEFAULT_CONFIG = {
 
 _PLUGINS_TOOLS = [cls() for cls in ALL_TOOL_CLASSES]
 
-# Task 5 (2026-10-05) 优雅降级 shim 状态:True = 运行时核心已提供内置
-# ``astrbot_file_remove``,插件跳过自身同名工具注册。在 __init__ 探测后赋值,
-# 模块级默认 False(旧核心回退 = 照常注册)。详见
-# docs/superpowers/specs/2026-10-04-file-remove-core-integration-design.md §4.1。
-_CORE_PROVIDES_FILE_REMOVE = False
-
 
 @register(
     "astrbot_plugin_spcode_toolkit",
     "elecvoid243",
     ("spcode 开发工具箱 — 提供实用开发工具, 部分实现基于Irmia DevKit插件。"),
-    "v2.37.0",
+    "v2.38.0",
 )
 class SPCodeToolkit(star.Star):
     def __init__(self, context: star.Context, config: dict = None) -> None:
@@ -164,37 +144,15 @@ class SPCodeToolkit(star.Star):
             )
         tools_to_register = [t for t in _PLUGINS_TOOLS if t.name in enabled_names]
 
-        # Task 5 (2026-10-05): 优雅降级 shim — 核心已提供同名内置
-        # ``astrbot_file_remove`` 时插件让位,不重复注册。旧核心无
-        # ``astrbot.core.tools.registry``(ImportError)视为"未提供",维持现状
-        # 注册,能力不丢。详见 spec §4.1。
-        global _CORE_PROVIDES_FILE_REMOVE
-        try:
-            from astrbot.core.tools.registry import get_builtin_tool_class
-
-            _CORE_PROVIDES_FILE_REMOVE = (
-                get_builtin_tool_class("astrbot_file_remove") is not None
-            )
-        except ImportError:  # 旧核心无 registry → 视为未提供
-            _CORE_PROVIDES_FILE_REMOVE = False
-
-        if _CORE_PROVIDES_FILE_REMOVE:
-            tools_to_register = [
-                t for t in tools_to_register if not isinstance(t, FileRemoveTool)
-            ]
-            logger.info("[file_remove] 核心已提供内置 astrbot_file_remove，插件让位")
-
-        # file_remove_blacklist 注入(必须在 enabled_tools 过滤之后)
+        # 按类型注入实例级配置(必须在 enabled_tools 过滤之后)
         for t in tools_to_register:
-            if isinstance(t, FileRemoveTool):
-                t.custom_blacklist = list(_config.get("file_remove_blacklist") or [])
             # v2.14.1: code_format 的 default_style/default_indent 注入(LLM 不可见,
             # 走实例属性。_conf_schema.json 的 code_format 分组已定义默认值;
             # _flatten_config 会把 code_format.{default_style, default_indent}
             # 拍平为顶层的 default_style / default_indent,与其他 flat key 风格一致。
             # 缺失时用 dataclass 默认("llvm" / 4)。2026-09-12 起同时注入
             # clang-format 原生选项集 default_options。)
-            elif isinstance(t, CodeFormatTool):
+            if isinstance(t, CodeFormatTool):
                 t.directory_enabled = (
                     _config.get("code_format_directory_enabled") is True
                 )
@@ -211,16 +169,6 @@ class SPCodeToolkit(star.Star):
                     t.max_crap_threshold = float(_config.get("max_crap") or 30)
                 except (TypeError, ValueError):
                     t.max_crap_threshold = 30.0
-            elif isinstance(t, _TodoToolBase):
-                # v2.28.0: todo subagent 隔离 + TTL 清理配置注入(LLM 不可见,
-                # 走实例属性;缺失时用基类默认值 True / 30)。
-                iso = _config.get("todo_subagent_isolation")
-                t.subagent_isolation = True if iso is None else bool(iso)
-                raw_ttl = _config.get("todo_subagent_ttl_days")
-                try:
-                    t.subagent_ttl_days = 30 if raw_ttl is None else int(raw_ttl)
-                except (TypeError, ValueError):
-                    t.subagent_ttl_days = 30
 
         # 注册过滤后的工具
         self._tool_names = {t.name for t in tools_to_register}
@@ -470,36 +418,6 @@ class SPCodeToolkit(star.Star):
             "codegraph_enabled", True
         ) and _codegraph_state.get_active_project_path() == str(selected.cwd):
             inject_guidance(req, PROJECT_CODEGRAPH_GUIDANCE, PROJECT_GUIDANCE_MARKER)
-
-    @filter.on_llm_request()
-    async def _file_remove_inject_guidance(
-        self, event: AstrMessageEvent, req: ProviderRequest
-    ):
-        """astrbot_file_remove 启用时,把"优先使用 file_remove"指引注入到 system_prompt 末尾。"""
-        if not (
-            "astrbot_file_remove" in self._tool_names
-            or "astrbot_file_remove_tool" in self._tool_names
-        ):
-            return
-        if inject_guidance(req, FILE_REMOVE_GUIDANCE, FILE_REMOVE_GUIDANCE_MARKER):
-            logger.debug("[file_remove] 已向 system_prompt 注入优先使用指引")
-
-    @filter.on_llm_request()
-    async def _todo_inject_guidance(
-        self, event: AstrMessageEvent, req: ProviderRequest
-    ):
-        """任一 todo_* 工具启用时,把"及时更新 todo 列表"约束注入到 system_prompt 末尾。
-
-        - 触发条件:任一 todo_* 工具在 self._tool_names 中
-        - 注入位置:req.system_prompt 末尾
-        - 防重复:由 inject_guidance 的 marker 机制保证
-
-        """
-        _TODO_TOOL_NAMES = ("todo_manage",)
-        if not any(name in self._tool_names for name in _TODO_TOOL_NAMES):
-            return
-        if inject_guidance(req, TODO_GUIDANCE, TODO_GUIDANCE_MARKER):
-            logger.debug("[todo] 已向 system_prompt 注入及时更新约束")
 
     @filter.on_llm_request()
     async def _code_check_inject_guidance(
